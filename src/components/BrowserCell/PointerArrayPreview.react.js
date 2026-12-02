@@ -57,10 +57,13 @@ const getValueType = value => {
     return 'Undefined';
   }
   if (typeof value === 'object') {
-    return 'Object';
+    // Encoded Parse types, e.g. Date, File or GeoPoint, are labeled by their type
+    return typeof value.__type === 'string' && value.__type ? value.__type : 'Object';
   }
   return `${typeof value}`.replace(/^\w/, firstLetter => firstLetter.toUpperCase());
 };
+
+const pluralize = (count, noun) => `${count} ${noun}${count === 1 ? '' : 's'}`;
 
 const getPopoverLayout = node => {
   const rect = node.getBoundingClientRect();
@@ -115,11 +118,13 @@ const PointerValue = ({ index, onClick, value }) => (
 );
 
 const PointerArrayPreview = ({ onPointerClick, values }) => {
-  const [open, setOpen] = React.useState(false);
+  // The measured position and size of the popover; `null` while it is closed
+  const [layout, setLayout] = React.useState(null);
+  const open = layout !== null;
   const popoverRef = React.useRef(null);
   const previewRef = React.useRef(null);
   const triggerRef = React.useRef(null);
-  const popoverId = React.useId().replace(/:/g, '');
+  const popoverId = React.useId();
 
   const { firstPointer, pointerCount } = React.useMemo(() => {
     let firstPointer;
@@ -135,34 +140,76 @@ const PointerArrayPreview = ({ onPointerClick, values }) => {
     return { firstPointer, pointerCount };
   }, [values]);
 
+  const closePopover = React.useCallback((restoreFocus = false) => {
+    setLayout(null);
+    if (restoreFocus) {
+      // The popover closes in place, so focusing the trigger must not scroll the table
+      triggerRef.current?.focus({ preventScroll: true });
+    }
+  }, []);
+
   React.useEffect(() => {
     if (!open) {
       return;
     }
-    popoverRef.current?.querySelector('[data-pointer-array-link]')?.focus();
+    popoverRef.current?.querySelector('[data-pointer-array-link]')?.focus({ preventScroll: true });
+    // Capture phase, so that Escape closes the popover wherever the focus is and
+    // does not reach the keyboard shortcuts of the data browser
     const handleKeyDown = event => {
       if (event.key === 'Escape') {
-        setOpen(false);
-        triggerRef.current?.focus();
+        event.stopPropagation();
+        closePopover(true);
       }
     };
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [open]);
+    // Keeps the popover attached to its cell while the table scrolls or the
+    // window resizes, and closes it once the cell leaves the visible area
+    const handleLayoutChange = event => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (target && popoverRef.current?.contains(target)) {
+        // Scrolling the list inside the popover
+        return;
+      }
+      const anchor = previewRef.current;
+      if (!anchor) {
+        closePopover();
+        return;
+      }
+      const rect = anchor.getBoundingClientRect();
+      const bounds = target?.contains(anchor)
+        ? target.getBoundingClientRect()
+        : { top: 0, left: 0, bottom: window.innerHeight, right: window.innerWidth };
+      const isVisible =
+        rect.bottom > bounds.top &&
+        rect.top < bounds.bottom &&
+        rect.right > bounds.left &&
+        rect.left < bounds.right;
+      if (isVisible) {
+        setLayout(getPopoverLayout(anchor));
+      } else {
+        closePopover();
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown, true);
+    window.addEventListener('scroll', handleLayoutChange, true);
+    window.addEventListener('resize', handleLayoutChange);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown, true);
+      window.removeEventListener('scroll', handleLayoutChange, true);
+      window.removeEventListener('resize', handleLayoutChange);
+    };
+  }, [open, closePopover]);
 
-  const closePopover = (restoreFocus = true) => {
-    setOpen(false);
-    if (restoreFocus) {
-      triggerRef.current?.focus();
-    }
+  const togglePopover = () => {
+    setLayout(currentLayout =>
+      currentLayout || !previewRef.current ? null : getPopoverLayout(previewRef.current)
+    );
   };
 
   const openPointer = value => {
-    closePopover(false);
+    closePopover();
     onPointerClick(createPointerObject(value));
   };
 
-  const layout = open && previewRef.current ? getPopoverLayout(previewRef.current) : null;
   const remainingItems = values.length - 1;
   // The index column fits the widest index, e.g. "[13]", so all rows stay aligned
   const indexDigits = String(Math.max(values.length - 1, 0)).length;
@@ -182,13 +229,20 @@ const PointerArrayPreview = ({ onPointerClick, values }) => {
           <button
             aria-controls={popoverId}
             aria-expanded={open}
+            aria-haspopup="dialog"
             aria-label={`Show all ${values.length} array items`}
             className={styles.more}
-            onClick={event => {
-              event.stopPropagation();
-              setOpen(currentOpen => !currentOpen);
-            }}
+            // The click keeps propagating, so that it selects the cell and closes
+            // any other open popover through its external click handler
+            onClick={togglePopover}
             onDoubleClick={event => event.stopPropagation()}
+            // Enter and Space activate the button instead of editing the cell or
+            // selecting the row; other keys keep driving the data browser
+            onKeyDown={event => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.stopPropagation();
+              }
+            }}
             ref={triggerRef}
             type="button"
           >
@@ -199,23 +253,28 @@ const PointerArrayPreview = ({ onPointerClick, values }) => {
       {layout ? (
         <Popover fixed={true} onExternalClick={() => closePopover()} position={layout.position}>
           <div
-            aria-label={`Array contents, ${values.length} items`}
+            aria-label={`Array contents, ${pluralize(values.length, 'item')}`}
             className={[styles.popover, layout.above ? styles.above : null].join(' ')}
             id={popoverId}
+            // Events bubble through the portal to the cell, which would otherwise
+            // select or edit the cell, open its context menu, or trigger the
+            // keyboard shortcuts of the data browser, e.g. clearing the cell
             onClick={event => event.stopPropagation()}
+            onContextMenu={event => event.stopPropagation()}
             onDoubleClick={event => event.stopPropagation()}
+            onKeyDown={event => event.stopPropagation()}
             ref={popoverRef}
             role="dialog"
             style={{ maxHeight: layout.maxHeight, width: layout.width }}
           >
             <div className={styles.header}>
               <span>
-                {values.length} items · {pointerCount} pointers
+                {pluralize(values.length, 'item')} · {pluralize(pointerCount, 'pointer')}
               </span>
               <button
                 aria-label="Close array preview"
                 className={styles.close}
-                onClick={() => closePopover()}
+                onClick={() => closePopover(true)}
                 type="button"
               >
                 ×

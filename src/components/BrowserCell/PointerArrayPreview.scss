@@ -25,7 +25,7 @@
 .more,
 .close {
   border: 0;
-  color: #0e69a1;
+  color: $darkBlue;
   cursor: pointer;
 }
 
@@ -47,7 +47,7 @@
   }
 
   &:focus-visible {
-    box-shadow: 0 0 0 2px #169cee;
+    box-shadow: 0 0 0 2px $blue;
   }
 }
 
@@ -58,7 +58,7 @@
   overflow: hidden;
   border: 1px solid #d5d7de;
   border-radius: 4px;
-  background: #fff;
+  background: $white;
   box-shadow: 0 6px 20px rgba(42, 41, 59, 0.2);
   color: #04263b;
   font-size: 12px;
@@ -76,7 +76,7 @@
   padding: 0 8px 0 12px;
   border-bottom: 1px solid #e3e3ea;
   background: #f4f5f7;
-  color: #555572;
+  color: $mainTextColor;
 }
 
 .close {
@@ -116,7 +116,7 @@ $index-column-width: calc((var(--pointer-array-index-digits, 1) + 2) * 1ch + 7px
   padding: 4px 8px;
   border: 0;
   border-bottom: 1px solid #f0f0f4;
-  background: #fff;
+  background: $white;
   font: inherit;
   text-align: left;
 }
@@ -126,7 +126,7 @@ $index-column-width: calc((var(--pointer-array-index-digits, 1) + 2) * 1ch + 7px
 }
 
 .pointerRow {
-  color: #0e69a1;
+  color: $darkBlue;
   cursor: pointer;
 
   &:hover,
@@ -164,7 +164,7 @@ $index-column-width: calc((var(--pointer-array-index-digits, 1) + 2) * 1ch + 7px
 }
 
 .value {
-  color: #555572;
+  color: $mainTextColor;
 }
 
 .pointerValue {
@@ -176,7 +176,7 @@ $index-column-width: calc((var(--pointer-array-index-digits, 1) + 2) * 1ch + 7px
 .pointerClass {
   flex: 0 1 55%;
   overflow: hidden;
-  color: #555572;
+  color: $mainTextColor;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -185,6 +185,6 @@ $index-column-width: calc((var(--pointer-array-index-digits, 1) + 2) * 1ch + 7px
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  color: #0e69a1;
+  color: $darkBlue;
   text-overflow: ellipsis;
 }
