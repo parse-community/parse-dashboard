@@ -1,3 +1,10 @@
+## [10.0.1-alpha.3](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.2...10.0.1-alpha.3) (2026-12-06)
+
+
+### Bug Fixes
+
+* Bump cross-spawn from 7.0.6 to 7.1.2 ([#3539](https://github.com/parse-community/parse-dashboard/issues/3539)) ([50c7fde](https://github.com/parse-community/parse-dashboard/commit/50c7fdee81086c3b8c7d02cbe310853553c4fe59))
+
 ## [10.0.1-alpha.2](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.1...10.0.1-alpha.2) (2026-12-06)
 
 
