@@ -1,3 +1,10 @@
+## [10.0.1-alpha.1](https://github.com/parse-community/parse-dashboard/compare/10.0.0...10.0.1-alpha.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* Bump react-router from 7.18.2 to 7.18.7 ([#3536](https://github.com/parse-community/parse-dashboard/issues/3536)) ([f26f962](https://github.com/parse-community/parse-dashboard/commit/f26f962e0b40f5c9aff45d24ead3c21cfa26a993))
+
 # [10.0.0-alpha.1](https://github.com/parse-community/parse-dashboard/compare/9.3.0-alpha.16...10.0.0-alpha.1) (2026-11-04)
 
 
