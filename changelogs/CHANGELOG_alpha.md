@@ -1,3 +1,10 @@
+## [10.0.1-alpha.2](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.1...10.0.1-alpha.2) (2026-12-06)
+
+
+### Bug Fixes
+
+* Bump node from 24.22.2-alpine to 24.22.3-alpine ([#3538](https://github.com/parse-community/parse-dashboard/issues/3538)) ([a755168](https://github.com/parse-community/parse-dashboard/commit/a755168dcd4c892a7847304e43f1fad2600ee533))
+
 ## [10.0.1-alpha.1](https://github.com/parse-community/parse-dashboard/compare/10.0.0...10.0.1-alpha.1) (2026-12-06)
 
 
