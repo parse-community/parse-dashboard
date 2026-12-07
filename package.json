@@ -64,7 +64,7 @@
     "node-fetch": "3.3.2",
     "otpauth": "9.5.2",
     "package-json": "7.0.0",
-    "parse": "8.7.0",
+    "parse": "8.7.1",
     "passport": "0.7.0",
     "passport-local": "1.0.0",
     "prismjs": "1.30.0",
@@ -140,7 +140,7 @@
     "typescript": "6.0.3",
     "webpack": "5.106.2",
     "webpack-cli": "7.2.1",
-    "ws": "8.21.0",
+    "ws": "8.23.0",
     "yaml": "2.8.3"
   },
   "scripts": {
