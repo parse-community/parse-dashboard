@@ -111,8 +111,6 @@ function DashboardRouter() {
             </Route>
           </Route>
         </Route>
-        <Route path="account/overview" element={<RoutedPage name="account" />} />
-        <Route path="account" element={<Navigate replace to="overview" />} />
         <Route index element={<Navigate replace to="/apps" />} />
         <Route path="*" element={<RoutedPage name="404" />} />
       </Routes>

@@ -5,7 +5,6 @@
  * This source code is licensed under the license found in the LICENSE file in
  * the root directory of this source tree.
  */
-import AccountOverview from './Account/AccountOverview.react';
 import AccountView from './AccountView.react';
 import Agent from './Data/Agent/Agent.react';
 import AnalyticsOverview from './Analytics/Overview/Overview.react';
@@ -70,12 +69,6 @@ class Empty extends React.Component {
     return <div>Not yet implemented</div>;
   }
 }
-
-const AccountSettingsPage = () => (
-  <AccountView section="Account Settings">
-    <AccountOverview />
-  </AccountView>
-);
 
 const PARSE_DOT_COM_SERVER_INFO = {
   features: {
@@ -356,8 +349,6 @@ export default class Dashboard extends React.Component {
         </Helmet>
         <Routes>
           <Route path="/apps">{Index}</Route>
-          <Route path="account/overview" element={<AccountSettingsPage />} />
-          <Route path="account" element={<Navigate replace to="overview" />} />
           <Route index element={<Navigate replace to="/apps" />} />
           <Route path="*" element={<FourOhFour />} />
         </Routes>
