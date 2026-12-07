@@ -1,3 +1,10 @@
+## [10.0.1-alpha.4](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.3...10.0.1-alpha.4) (2026-12-07)
+
+
+### Bug Fixes
+
+* Bump parse from 8.7.0 to 8.7.1 and ws from 8.21.0 to 8.23.0 ([#3543](https://github.com/parse-community/parse-dashboard/issues/3543)) ([45c93b0](https://github.com/parse-community/parse-dashboard/commit/45c93b0357c92e6e90870d68320d6eabf818ce66))
+
 ## [10.0.1-alpha.3](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.2...10.0.1-alpha.3) (2026-12-06)
 
 
