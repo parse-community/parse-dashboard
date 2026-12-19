@@ -455,6 +455,16 @@ export default class DataBrowser extends React.Component {
   }
 
   async componentDidUpdate(prevProps, prevState) {
+    // Cancel the panel data requests of objects that are not selected or displayed anymore
+    if (
+      this.state.selectedObjectId !== prevState.selectedObjectId ||
+      this.state.displayedObjectIds !== prevState.displayedObjectIds
+    ) {
+      const displayedObjectIds = this.state.panelCount > 1 ? this.state.displayedObjectIds : [];
+      const objectIds = [this.state.selectedObjectId, ...displayedObjectIds];
+      this.props.cancelCloudFunction?.(objectId => !objectIds.includes(objectId));
+    }
+
     // Reload graphConfig when className changes
     if (this.props.className !== prevProps.className) {
       // Try to load from server first, fallback to localStorage
@@ -697,25 +707,27 @@ export default class DataBrowser extends React.Component {
   }
 
   async handleRefreshObjects(objectIds) {
-    if (this.state.isPanelVisible) {
+    // Ignore panel data of the affected objects that was requested before the refresh
+    objectIds.forEach(id => {
+      this.refreshCounts[id] = (this.refreshCounts[id] || 0) + 1;
+    });
+    this.props.cancelCloudFunction(objectId => objectIds.includes(objectId));
+
+    // Clear prefetch cache, multi-panel data and loading state for the affected objects
+    this.setState(prevState => {
+      const prefetchCache = { ...prevState.prefetchCache };
+      const multiPanelData = { ...prevState.multiPanelData };
+      const loadingObjectIds = new Set(prevState.loadingObjectIds);
       objectIds.forEach(id => {
-        this.refreshCounts[id] = (this.refreshCounts[id] || 0) + 1;
+        delete prefetchCache[id];
+        delete multiPanelData[id];
+        loadingObjectIds.delete(id);
       });
+      return { prefetchCache, multiPanelData, loadingObjectIds };
+    });
 
-      // Clear prefetch cache, multi-panel data and loading state for the affected objects
-      this.setState(prevState => {
-        const prefetchCache = { ...prevState.prefetchCache };
-        const multiPanelData = { ...prevState.multiPanelData };
-        const loadingObjectIds = new Set(prevState.loadingObjectIds);
-        objectIds.forEach(id => {
-          delete prefetchCache[id];
-          delete multiPanelData[id];
-          loadingObjectIds.delete(id);
-        });
-        return { prefetchCache, multiPanelData, loadingObjectIds };
-      });
-
-      // Re-fetch info panel data for affected objects that are currently displayed
+    // Re-fetch info panel data for affected objects that are currently displayed
+    if (this.state.isPanelVisible) {
       const appId = this.props.app.applicationId;
       const className = this.props.className;
 
@@ -784,6 +796,16 @@ export default class DataBrowser extends React.Component {
         this.props.className,
         this.props.app.applicationId
       );
+    }
+
+    // Fetch the data of the other panels that was cleared while the panels were hidden
+    if (newVisibility && this.state.panelCount > 1) {
+      const { selectedObjectId, multiPanelData, loadingObjectIds } = this.state;
+      this.state.displayedObjectIds.forEach(objectId => {
+        if (objectId !== selectedObjectId && !multiPanelData[objectId] && !loadingObjectIds.has(objectId)) {
+          this.fetchDataForMultiPanel(objectId);
+        }
+      });
     }
 
     if (!newVisibility && this.state.selectedObjectId) {
@@ -2346,13 +2368,7 @@ export default class DataBrowser extends React.Component {
     const newDisplayedObjectIds = [];
 
     if (currentIndex !== -1 && currentIndex !== undefined) {
-      // First, ensure current object data is in multiPanelData
       const currentObjectData = { ...this.state.multiPanelData };
-      if (this.state.selectedObjectId && !currentObjectData[this.state.selectedObjectId] &&
-          Object.keys(this.props.AggregationPanelData).length > 0) {
-        currentObjectData[this.state.selectedObjectId] = this.props.AggregationPanelData;
-      }
-
       const { prefetchCache } = this.state;
       const { prefetchStale } = this.getPrefetchSettings();
       const objectsToFetch = [];
@@ -2591,7 +2607,7 @@ export default class DataBrowser extends React.Component {
       cached &&
       (!prefetchStale || (Date.now() - cached.timestamp) / 1000 < prefetchStale)
     ) {
-      this.props.setAggregationPanelData(cached.data);
+      this.props.setAggregationPanelData(cached.data, objectId);
       this.props.setLoadingInfoPanel(false);
       // Also store in multiPanelData for multi-panel display
       this.setState(prev => ({
@@ -2903,7 +2919,11 @@ export default class DataBrowser extends React.Component {
                   </div>
                 ) : (
                   <AggregationPanel
-                    data={this.props.AggregationPanelData}
+                    data={
+                      this.props.lastFetchedObjectId === this.state.selectedObjectId
+                        ? this.props.AggregationPanelData
+                        : this.state.multiPanelData[this.state.selectedObjectId] || {}
+                    }
                     isLoadingCloudFunction={this.props.isLoadingCloudFunction}
                     showAggregatedData={this.state.showAggregatedData}
                     errorAggregatedData={this.props.errorAggregatedData}

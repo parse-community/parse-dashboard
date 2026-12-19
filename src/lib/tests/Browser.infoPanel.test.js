@@ -128,9 +128,11 @@ async function waitFor(callback) {
   }
 }
 
+// The innermost element with the text
 function getByText(text) {
   const element = [...document.body.querySelectorAll('*')].find(
-    ({ childElementCount, textContent }) => childElementCount === 0 && textContent === text
+    ({ children, textContent }) =>
+      textContent === text && [...children].every(child => child.textContent !== text)
   );
   if (!element) {
     throw new Error(`No element with the text "${text}"`);
@@ -159,6 +161,20 @@ function getPanelHeader(index) {
   return container.querySelectorAll('.panelHeader')[index];
 }
 
+// The reload button of the info panel that is loading
+function getReloadButton() {
+  const button = container.querySelector('.reloadButton');
+  if (!button) {
+    throw new Error('No reload button');
+  }
+  return button;
+}
+
+// Ticks the checkbox of a table row, which does not select the row
+function checkRow(index) {
+  dispatchMouseEvent(container.querySelectorAll('.tableRow input[type="checkbox"]')[index], 'click');
+}
+
 // The text that each open info panel shows
 function getPanels() {
   return [...container.querySelectorAll('.resizablePanel [tabindex="0"]')].map(
@@ -171,8 +187,8 @@ function getTableCounts() {
   return [...container.querySelectorAll('.tableRow')].map(row => row.lastChild.textContent);
 }
 
-// Renders the data browser and selects the first row
-async function renderBrowser({ panelCount = 3 } = {}) {
+// Renders the data browser and selects a row
+async function renderBrowser({ panelCount = 3, row = 'A' } = {}) {
   window.localStorage.setItem('aggregationPanelVisible', 'true');
   window.localStorage.setItem('aggregationPanelCount', `${panelCount}`);
   root.render(
@@ -184,8 +200,10 @@ async function renderBrowser({ panelCount = 3 } = {}) {
       </CurrentApp.Provider>
     </MemoryRouter>
   );
-  await click('A');
-  await waitFor(() => expect(getPanels()).toEqual(['A: 0', 'B: 0', 'C: 0'].slice(0, panelCount)));
+  await click(row);
+  const panels = ['A: 0', 'B: 0', 'C: 0', 'D: 0'];
+  const first = panels.indexOf(`${row}: 0`);
+  await waitFor(() => expect(getPanels()).toEqual(panels.slice(first, first + panelCount)));
 }
 
 beforeEach(() => {
@@ -367,4 +385,189 @@ describe('Info panels of the data browser', () => {
 
     await waitFor(() => expect(getPanels()).toEqual(['A: 0', 'No object selected.', 'C: 0']));
   });
+
+  it('show the data of their own object after a row with cached data is selected', async () => {
+    await renderBrowser({ panelCount: 2, row: 'B' });
+
+    // The data of C is cached, because it was displayed next to B
+    await click('C');
+    await waitFor(() => expect(getPanels()).toEqual(['C: 0', 'D: 0']));
+    await click('A');
+
+    await waitFor(() => expect(getPanels()).toEqual(['A: 0', 'B: 0']));
+  });
+
+  it('ignore the data of an object that is not selected anymore', async () => {
+    await renderBrowser({ panelCount: 1 });
+    isHeldBack = (path, data) => data?.object?.objectId === 'idB';
+
+    await click('B');
+    await waitFor(() => expect(heldResponses).toHaveLength(1));
+    await click('C');
+    await waitFor(() => expect(getPanels()).toEqual(['C: 0']));
+    heldResponses[0]();
+    await new Promise(resolve => setTimeout(resolve, 100));
+
+    expect(getPanels()).toEqual(['C: 0']);
+  });
+
+  it('ignore malformed data of an object that is not selected anymore', async () => {
+    await renderBrowser({ panelCount: 1 });
+    const { panel } = cloudFunctions;
+    cloudFunctions.panel = row => (row.name === 'B' ? {} : panel(row));
+    isHeldBack = (path, data) => data?.object?.objectId === 'idB';
+
+    await click('B');
+    await waitFor(() => expect(heldResponses).toHaveLength(1));
+    await click('C');
+    await waitFor(() => expect(getPanels()).toEqual(['C: 0']));
+    heldResponses[0]();
+    await new Promise(resolve => setTimeout(resolve, 100));
+
+    expect(getPanels()).toEqual(['C: 0']);
+  });
+
+  it('ignore malformed data of an object that is not selected anymore after a panel was removed', async () => {
+    await renderBrowser({ panelCount: 1 });
+    await click('Add Panel');
+    await waitFor(() => expect(getPanels()).toEqual(['A: 0', 'B: 0']));
+    await click('Remove Panel');
+    await click('B');
+    await waitFor(() => expect(getPanels()).toEqual(['B: 0']));
+    const { panel } = cloudFunctions;
+    cloudFunctions.panel = row => (row.name === 'A' ? {} : panel(row));
+    isHeldBack = (path, data) => data?.object?.objectId === 'idA';
+
+    await click('A');
+    await waitFor(() => expect(heldResponses).toHaveLength(1));
+    await click('C');
+    await waitFor(() => expect(getPanels()).toEqual(['C: 0']));
+    heldResponses[0]();
+    await new Promise(resolve => setTimeout(resolve, 100));
+
+    expect(getPanels()).toEqual(['C: 0']);
+  });
+
+  it('show the data of their own object when a panel is added while it loads', async () => {
+    // Keeps the panel of B displayed when C is selected
+    window.localStorage.setItem('aggregationPanelBatchNavigate', 'false');
+    await renderBrowser({ panelCount: 1 });
+    // Holds back the first request for the data of B, which is sent when B is selected
+    isHeldBack = (path, data) => data?.object?.objectId === 'idB' && !heldResponses.length;
+
+    await click('B');
+    await waitFor(() => expect(heldResponses).toHaveLength(1));
+    await click('Add Panel');
+    await click('C');
+
+    await waitFor(() => expect(getPanels()).toEqual(['B: 0', 'C: 0']));
+  });
+
+  it('show the data of the selected object when a panel is removed', async () => {
+    // Keeps the panel of A displayed when B is selected
+    window.localStorage.setItem('aggregationPanelBatchNavigate', 'false');
+    await renderBrowser({ panelCount: 2, row: 'C' });
+    // Holds back the first request for the data of A, which is sent when A is selected
+    isHeldBack = (path, data) => data?.object?.objectId === 'idA' && !heldResponses.length;
+
+    await click('A');
+    await waitFor(() => expect(heldResponses).toHaveLength(1));
+    await click('B');
+    await waitFor(() => expect(getPanels()).toEqual(['A: 0', 'B: 0']));
+    heldResponses[0]();
+    await new Promise(resolve => setTimeout(resolve, 100));
+    await click('Remove Panel');
+
+    await waitFor(() => expect(getPanels()).toEqual(['B: 0']));
+  });
+
+  it('show the new data of an object after a script ran while they were hidden', async () => {
+    await renderBrowser();
+
+    await click('Hide 3 Panels');
+    await runScript(getByText('A'));
+    await waitFor(() => expect(getTableCounts()).toEqual(['1', '0', '0', '0']));
+    await click('Show 3 Panels');
+
+    await waitFor(() => expect(getPanels()).toEqual(['A: 1', 'B: 0', 'C: 0']));
+  });
+
+  it('show the new data of an object that is not selected after a script ran while they were hidden', async () => {
+    await renderBrowser();
+
+    await click('Hide 3 Panels');
+    checkRow(1);
+    await click('Script');
+    await click('Run script on selected row...');
+    await click('Run');
+    await waitFor(() => expect(getTableCounts()).toEqual(['0', '1', '0', '0']));
+    await click('Show 3 Panels');
+
+    await waitFor(() => expect(getPanels()).toEqual(['A: 0', 'B: 1', 'C: 0']));
+  });
+
+  it('show the data of a displayed object that arrives after another row was selected', async () => {
+    // Keeps the panel of A displayed when B is selected
+    window.localStorage.setItem('aggregationPanelBatchNavigate', 'false');
+    await renderBrowser();
+    await click('Hide 3 Panels');
+    await runScript(getByText('A'));
+    await waitFor(() => expect(getTableCounts()).toEqual(['1', '0', '0', '0']));
+    isHeldBack = (path, data) => data?.object?.objectId === 'idA';
+
+    await click('Show 3 Panels');
+    await waitFor(() => expect(heldResponses).toHaveLength(1));
+    await click('B');
+    heldResponses[0]();
+
+    await waitFor(() => expect(getPanels()).toEqual(['A: 1', 'B: 0', 'C: 0']));
+  });
+
+  it('do not request data again that is still loading when they are shown', async () => {
+    await renderBrowser();
+    isHeldBack = (path, data) => path === 'functions/panel' && data.object.objectId === 'idC';
+    await runScript(getPanelHeader(2));
+    await waitFor(() => expect(heldResponses).toHaveLength(1));
+
+    await click('Hide 3 Panels');
+    await click('Show 3 Panels');
+    await new Promise(resolve => setTimeout(resolve, 100));
+
+    expect(heldResponses).toHaveLength(1);
+  });
+
+  it('ignore data that was requested for the selected object before a script ran', async () => {
+    // Keeps the panel of A displayed when B is selected
+    window.localStorage.setItem('aggregationPanelBatchNavigate', 'false');
+    await renderBrowser({ panelCount: 2, row: 'C' });
+    // Holds back the first request for the data of A, which is sent when A is selected
+    isHeldBack = (path, data) => data?.object?.objectId === 'idA' && !heldResponses.length;
+
+    await click('A');
+    await waitFor(() => expect(heldResponses).toHaveLength(1));
+    await click('B');
+    await runScript(getPanelHeader(0));
+    await waitFor(() => expect(getPanels()).toEqual(['A: 1', 'B: 0']));
+    heldResponses[0]();
+    await new Promise(resolve => setTimeout(resolve, 100));
+
+    expect(getPanels()).toEqual(['A: 1', 'B: 0']);
+  });
+
+  it('stop loading when a script runs on an object that is reloading', async () => {
+    await renderBrowser({ panelCount: 2 });
+    // Holds back the next two requests for the data of B
+    isHeldBack = (path, data) =>
+      path === 'functions/panel' && data.object.objectId === 'idB' && heldResponses.length < 2;
+
+    await runScript(getPanelHeader(1));
+    await waitFor(() => expect(heldResponses).toHaveLength(1));
+    // The reload button appears after 3 seconds of loading
+    await new Promise(resolve => setTimeout(resolve, 3_000));
+    dispatchMouseEvent(await waitFor(getReloadButton), 'click');
+    await waitFor(() => expect(heldResponses).toHaveLength(2));
+    await runScript(getPanelHeader(1));
+
+    await waitFor(() => expect(getPanels()).toEqual(['A: 0', 'B: 2']));
+  }, 10_000);
 });
