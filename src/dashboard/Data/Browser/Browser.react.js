@@ -307,6 +307,7 @@ class Browser extends DashboardView {
     this.classAndCloudFuntionMap = this.classAndCloudFuntionMap.bind(this);
     this.fetchAggregationPanelData = this.fetchAggregationPanelData.bind(this);
     this.setAggregationPanelData = this.setAggregationPanelData.bind(this);
+    this.cancelAggregationPanelData = this.cancelAggregationPanelData.bind(this);
     this.handleCellSelectionChange = this.handleCellSelectionChange.bind(this);
     this.fetchArrayConfigParams = this.fetchArrayConfigParams.bind(this);
     this.handleAddToArrayConfig = this.handleAddToArrayConfig.bind(this);
@@ -538,8 +539,21 @@ class Browser extends DashboardView {
     });
   }
 
-  setAggregationPanelData(data) {
-    this.setState({ AggregationPanelData: data });
+  setAggregationPanelData(data, objectId) {
+    this.setState({ AggregationPanelData: data, lastFetchedObjectId: objectId });
+  }
+
+  // Cancels the info panel requests of the objects that match the filter
+  cancelAggregationPanelData(filter) {
+    const objectIds = Object.keys(this.infoPanelQueries).filter(filter);
+    objectIds.forEach(objectId => {
+      this.infoPanelQueries[objectId].cancel?.();
+      delete this.infoPanelQueries[objectId];
+    });
+    // End the loading state if the last request was cancelled
+    if (objectIds.length > 0 && Object.keys(this.infoPanelQueries).length === 0) {
+      this.setState({ isLoadingInfoPanel: false });
+    }
   }
 
   handleCellSelectionChange(selectedCellsCount, selectedData) {
@@ -3192,6 +3206,7 @@ class Browser extends DashboardView {
               classes={this.classes}
               classwiseCloudFunctions={this.state.classwiseCloudFunctions}
               callCloudFunction={this.fetchAggregationPanelData}
+              cancelCloudFunction={this.cancelAggregationPanelData}
               isLoadingCloudFunction={this.state.isLoadingInfoPanel}
               setLoadingInfoPanel={this.setLoadingInfoPanel}
               AggregationPanelData={this.state.AggregationPanelData}
