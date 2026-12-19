@@ -278,6 +278,8 @@ export default class DataBrowser extends React.Component {
     this.handleMouseButtonDown = this.handleMouseButtonDown.bind(this);
     this.handleMouseButtonUp = this.handleMouseButtonUp.bind(this);
     this.saveOrderTimeout = null;
+    // Map of objectId -> number of refreshes, to ignore panel data requested before the last refresh
+    this.refreshCounts = {};
     this.aggregationPanelRef = React.createRef();
     this.autoScrollIntervalId = null;
     this.autoScrollTimeoutId = null;
@@ -696,15 +698,21 @@ export default class DataBrowser extends React.Component {
 
   async handleRefreshObjects(objectIds) {
     if (this.state.isPanelVisible) {
-      // Clear prefetch cache and multi-panel data for the affected objects
+      objectIds.forEach(id => {
+        this.refreshCounts[id] = (this.refreshCounts[id] || 0) + 1;
+      });
+
+      // Clear prefetch cache, multi-panel data and loading state for the affected objects
       this.setState(prevState => {
         const prefetchCache = { ...prevState.prefetchCache };
         const multiPanelData = { ...prevState.multiPanelData };
+        const loadingObjectIds = new Set(prevState.loadingObjectIds);
         objectIds.forEach(id => {
           delete prefetchCache[id];
           delete multiPanelData[id];
+          loadingObjectIds.delete(id);
         });
-        return { prefetchCache, multiPanelData };
+        return { prefetchCache, multiPanelData, loadingObjectIds };
       });
 
       // Re-fetch info panel data for affected objects that are currently displayed
@@ -2297,7 +2305,11 @@ export default class DataBrowser extends React.Component {
         loadingObjectIds: new Set(prev.loadingObjectIds).add(objectId)
       }));
 
+      const refreshCount = this.refreshCounts[objectId];
       Parse.Cloud.run(cloudCodeFunction, params, options).then(result => {
+        if (this.refreshCounts[objectId] !== refreshCount) {
+          return;
+        }
         // Store in both prefetchCache and multiPanelData
         this.setState(prev => {
           const newLoading = new Set(prev.loadingObjectIds);
@@ -2315,6 +2327,9 @@ export default class DataBrowser extends React.Component {
           };
         });
       }).catch(error => {
+        if (this.refreshCounts[objectId] !== refreshCount) {
+          return;
+        }
         console.error(`Failed to fetch panel data for ${objectId}:`, error);
         this.setState(prev => {
           const newLoading = new Set(prev.loadingObjectIds);
@@ -2538,7 +2553,11 @@ export default class DataBrowser extends React.Component {
         .toPointer(),
     };
     const options = { useMasterKey: true };
+    const refreshCount = this.refreshCounts[objectId];
     Parse.Cloud.run(cloudCodeFunction, params, options).then(result => {
+      if (this.refreshCounts[objectId] !== refreshCount) {
+        return;
+      }
       this.setState(prev => ({
         prefetchCache: {
           ...prev.prefetchCache,

@@ -77,9 +77,15 @@ let heldResponses;
 async function request(method, path, data) {
   // Every response arrives in a task of its own
   await new Promise(resolve => setTimeout(resolve));
+  // The server answers a request when it arrives, also if its response is held back
+  const response = respond(method, path, data);
   if (isHeldBack(path, data)) {
     await new Promise(resolve => heldResponses.push(resolve));
   }
+  return response;
+}
+
+function respond(method, path, data) {
   if (path.startsWith('functions/')) {
     const row = rows.find(({ objectId }) => objectId === data.object.objectId);
     return { result: cloudFunctions[path.replace('functions/', '')](row) };
@@ -266,6 +272,46 @@ describe('Info panels of the data browser', () => {
 
     await waitFor(() => expect(getTableCounts()).toEqual(['0', '1', '0', '0']));
     await waitFor(() => expect(getPanels()).toEqual(['B: 1', 'C: 0', 'D: 0']));
+  });
+
+  it('ignore data that was requested before a script ran', async () => {
+    await renderBrowser();
+    isHeldBack = path => path === 'functions/panel';
+
+    // The second script runs while the panel is still loading after the first one
+    await runScript(getPanelHeader(1));
+    await waitFor(() => expect(heldResponses).toHaveLength(1));
+    await runScript(getPanelHeader(1));
+    await waitFor(() => expect(heldResponses).toHaveLength(2));
+    heldResponses[1]();
+    await waitFor(() => expect(getPanels()).toEqual(['A: 0', 'B: 2', 'C: 0']));
+    heldResponses[0]();
+    await new Promise(resolve => setTimeout(resolve, 100));
+
+    expect(getPanels()).toEqual(['A: 0', 'B: 2', 'C: 0']);
+  });
+
+  it('ignore data that was prefetched before a script ran', async () => {
+    const infoPanel = [{ ...appConfig.infoPanel[0], prefetchObjects: 1 }];
+    AJAX.get.mockResolvedValue({ apps: [{ ...appConfig, infoPanel }] });
+    await renderBrowser({ panelCount: 1 });
+    // Holds back the request that prefetches D
+    isHeldBack = (path, data) => data?.object?.objectId === 'idD' && !heldResponses.length;
+    // Selecting one row after the other starts prefetching
+    await click('B');
+    await click('C');
+    await waitFor(() => expect(heldResponses).toHaveLength(1));
+
+    await click('D');
+    await waitFor(() => expect(getPanels()).toEqual(['D: 0']));
+    await runScript(getByText('D'));
+    await waitFor(() => expect(getPanels()).toEqual(['D: 1']));
+    heldResponses[0]();
+    await click('C');
+    await waitFor(() => expect(getPanels()).toEqual(['C: 0']));
+    await click('D');
+
+    await waitFor(() => expect(getPanels()).toEqual(['D: 1']));
   });
 
   it('are cleared when the table is reloaded after a script', async () => {
