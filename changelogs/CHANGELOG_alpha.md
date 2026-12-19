@@ -1,3 +1,10 @@
+## [10.0.1-alpha.5](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.4...10.0.1-alpha.5) (2026-12-19)
+
+
+### Bug Fixes
+
+* Info panel media stops loading in Safari after browsing many rows ([#3550](https://github.com/parse-community/parse-dashboard/issues/3550)) ([d385428](https://github.com/parse-community/parse-dashboard/commit/d38542895f6518dd0f36d2825a310ff28ae16061))
+
 ## [10.0.1-alpha.4](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.3...10.0.1-alpha.4) (2026-12-07)
 
 
