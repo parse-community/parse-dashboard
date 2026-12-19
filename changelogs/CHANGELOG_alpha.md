@@ -1,3 +1,10 @@
+## [10.0.1-alpha.7](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.6...10.0.1-alpha.7) (2026-12-19)
+
+
+### Bug Fixes
+
+* Info panel shows the data of another object or outdated data in the data browser ([#3556](https://github.com/parse-community/parse-dashboard/issues/3556)) ([9da0bd7](https://github.com/parse-community/parse-dashboard/commit/9da0bd7be2dc266be8c9f6850bc40d9d7c7dfdb2))
+
 ## [10.0.1-alpha.6](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.5...10.0.1-alpha.6) (2026-12-19)
 
 
