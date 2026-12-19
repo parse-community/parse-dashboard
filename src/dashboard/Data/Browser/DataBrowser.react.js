@@ -16,6 +16,7 @@ import GraphDialog from 'dashboard/Data/Browser/GraphDialog.react';
 import GraphPanel from 'components/GraphPanel/GraphPanel.react';
 import GraphPreferencesManager from 'lib/GraphPreferencesManager';
 import getFileName from 'lib/getFileName';
+import prefetchMedia from 'lib/prefetchMedia';
 import { getValidScripts, executeScript } from '../../../lib/ScriptUtils';
 import Parse from 'parse';
 import React from 'react';
@@ -2531,33 +2532,6 @@ export default class DataBrowser extends React.Component {
     return urls;
   }
 
-  prefetchMedia(urls, mediaType) {
-    if (!urls || urls.size === 0) {
-      return;
-    }
-
-    urls.forEach(url => {
-      // Use link-based prefetching for better browser optimization and caching
-      const link = document.createElement('link');
-      link.rel = mediaType === 'image' ? 'preload' : 'prefetch';
-      link.as = mediaType;
-      link.href = url;
-
-      link.onload = () => {
-        // Resource successfully cached, safe to remove the link element
-        link.remove();
-      };
-
-      link.onerror = () => {
-        console.error(`Failed to prefetch ${mediaType}: ${url}`);
-        // Failed to fetch, remove the link element
-        link.remove();
-      };
-
-      document.head.appendChild(link);
-    });
-  }
-
   prefetchObject(objectId) {
     const { className, app } = this.props;
     const cloudCodeFunction =
@@ -2586,13 +2560,13 @@ export default class DataBrowser extends React.Component {
       const mediaUrls = this.extractMediaUrls(result);
 
       if (prefetchImage && mediaUrls.images.size > 0) {
-        this.prefetchMedia(mediaUrls.images, 'image');
+        prefetchMedia(mediaUrls.images, 'image');
       }
       if (prefetchVideo && mediaUrls.videos.size > 0) {
-        this.prefetchMedia(mediaUrls.videos, 'video');
+        prefetchMedia(mediaUrls.videos, 'video');
       }
       if (prefetchAudio && mediaUrls.audios.size > 0) {
-        this.prefetchMedia(mediaUrls.audios, 'audio');
+        prefetchMedia(mediaUrls.audios, 'audio');
       }
     }).catch(error => {
       console.error(`Failed to prefetch object ${objectId}:`, error);
