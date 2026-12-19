@@ -1,3 +1,10 @@
+## [10.0.1-alpha.6](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.5...10.0.1-alpha.6) (2026-12-19)
+
+
+### Bug Fixes
+
+* Info panels are cleared or page goes blank after running a script in the data browser ([#3552](https://github.com/parse-community/parse-dashboard/issues/3552)) ([194dd01](https://github.com/parse-community/parse-dashboard/commit/194dd0157a60f2aef31f5bbf152af5c33850c1a0))
+
 ## [10.0.1-alpha.5](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.4...10.0.1-alpha.5) (2026-12-19)
 
 
