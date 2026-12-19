@@ -77,7 +77,7 @@ const AggregationPanel = ({
       depth === 0
         ? selectedObjectId &&
           showAggregatedData &&
-          Object.keys(data).length !== 0 &&
+          data.panel?.segments &&
           Object.keys(errorAggregatedData).length === 0
         : true,
     [depth, selectedObjectId, showAggregatedData, data, errorAggregatedData]

@@ -84,6 +84,14 @@ function formatValueForCopy(value, type) {
   return String(value);
 }
 
+// Whether both arrays contain the same objects in the same order
+function hasSameRows(data, prevData) {
+  return (
+    data === prevData ||
+    (data.length === prevData.length && data.every((obj, i) => obj.id === prevData[i].id))
+  );
+}
+
 /**
  * DataBrowser renders the browser toolbar and data table
  * It also manages the fetching / updating of column size prefs,
@@ -204,9 +212,6 @@ export default class DataBrowser extends React.Component {
       reverseAutoScrollActive: false, // Whether Cmd+Option are both held (reverses auto-scroll direction)
       reverseAutoScrollSpeedFactor: 1, // Speed multiplier for reverse auto-scroll
     };
-
-    // Flag to skip panel clearing in componentDidUpdate during selective object refresh
-    this._skipPanelClear = false;
 
     this.handleResizeDiv = this.handleResizeDiv.bind(this);
     this.handleResizeStart = this.handleResizeStart.bind(this);
@@ -473,31 +478,27 @@ export default class DataBrowser extends React.Component {
       }
     }
 
-    // Clear panels when className changes, data becomes null, or data reloads
+    // Clear panels when className changes, data becomes null, or the rows change
     const shouldClearPanels = this.state.isPanelVisible && (
       // Class changed
       this.props.className !== prevProps.className ||
       // Data became null (filter change, loading state)
       (this.props.data === null && prevProps.data !== null) ||
-      // Data reloaded (script execution, refresh)
-      (this.props.data !== null && prevProps.data !== null && this.props.data !== prevProps.data)
+      // Rows added or removed (refreshed objects in the same rows keep the panels open)
+      (this.props.data !== null && prevProps.data !== null && !hasSameRows(this.props.data, prevProps.data))
     );
 
     if (shouldClearPanels) {
-      if (this._skipPanelClear) {
-        this._skipPanelClear = false;
-      } else {
-        // Clear panel data and selection to show "No object selected"
-        this.props.setAggregationPanelData({});
-        this.props.setLoadingInfoPanel(false);
-        this.setState({
-          selectedObjectId: undefined,
-          showAggregatedData: true, // Keep true to show "No object selected" message
-          multiPanelData: {},
-          displayedObjectIds: [],
-          prefetchCache: {}, // Clear cache to prevent memory leak
-        });
-      }
+      // Clear panel data and selection to show "No object selected"
+      this.props.setAggregationPanelData({});
+      this.props.setLoadingInfoPanel(false);
+      this.setState({
+        selectedObjectId: undefined,
+        showAggregatedData: true, // Keep true to show "No object selected" message
+        multiPanelData: {},
+        displayedObjectIds: [],
+        prefetchCache: {}, // Clear cache to prevent memory leak
+      });
     }
 
     // Note: We intentionally do NOT clear selectedObjectId when current becomes null.
@@ -694,20 +695,17 @@ export default class DataBrowser extends React.Component {
   }
 
   async handleRefreshObjects(objectIds) {
-    // Clear prefetch cache for the affected objects
     if (this.state.isPanelVisible) {
-      const newPrefetchCache = { ...this.state.prefetchCache };
-      objectIds.forEach(id => {
-        delete newPrefetchCache[id];
+      // Clear prefetch cache and multi-panel data for the affected objects
+      this.setState(prevState => {
+        const prefetchCache = { ...prevState.prefetchCache };
+        const multiPanelData = { ...prevState.multiPanelData };
+        objectIds.forEach(id => {
+          delete prefetchCache[id];
+          delete multiPanelData[id];
+        });
+        return { prefetchCache, multiPanelData };
       });
-
-      // Clear multi-panel data for affected objects
-      const newMultiPanelData = { ...this.state.multiPanelData };
-      objectIds.forEach(id => {
-        delete newMultiPanelData[id];
-      });
-
-      this.setState({ prefetchCache: newPrefetchCache, multiPanelData: newMultiPanelData });
 
       // Re-fetch info panel data for affected objects that are currently displayed
       const appId = this.props.app.applicationId;
@@ -720,21 +718,14 @@ export default class DataBrowser extends React.Component {
       if (this.state.panelCount > 1) {
         this.state.displayedObjectIds.forEach(displayedId => {
           if (objectIds.includes(displayedId)) {
-            this.fetchDataForMultiPanel(displayedId);
+            this.fetchDataForMultiPanel(displayedId, { useCache: false });
           }
         });
       }
     }
 
-    // Set flag to prevent componentDidUpdate from clearing panels when data prop changes
-    this._skipPanelClear = true;
-
     // Refresh the table data for just these objects
-    try {
-      await this.props.onRefreshObjects(objectIds);
-    } finally {
-      this._skipPanelClear = false;
-    }
+    await this.props.onRefreshObjects(objectIds);
   }
 
   togglePanelVisibility() {
@@ -2269,13 +2260,13 @@ export default class DataBrowser extends React.Component {
     });
   }
 
-  fetchDataForMultiPanel(objectId) {
+  fetchDataForMultiPanel(objectId, { useCache = true } = {}) {
     // Fetch data for a specific object and store it in both prefetchCache and multiPanelData
     const { className, app } = this.props;
     const { prefetchCache } = this.state;
     const { prefetchStale } = this.getPrefetchSettings();
 
-    const cached = prefetchCache[objectId];
+    const cached = useCache && prefetchCache[objectId];
     if (cached && (!prefetchStale || (Date.now() - cached.timestamp) / 1000 < prefetchStale)) {
       // Use cached data
       this.setState(prev => ({

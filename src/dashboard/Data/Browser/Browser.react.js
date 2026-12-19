@@ -513,11 +513,12 @@ class Browser extends DashboardView {
         if (result && result.panel && result.panel && result.panel.segments) {
           this.setState({ AggregationPanelData: result, isLoadingInfoPanel: false, lastFetchedObjectId: objectId });
         } else {
+          const message = 'Improper JSON format';
           this.setState({
             isLoadingInfoPanel: false,
-            errorAggregatedData: 'Improper JSON format',
+            errorAggregatedData: message,
           });
-          this.showNote(this.state.errorAggregatedData, true);
+          this.showNote(message, true);
         }
       },
       error => {
@@ -528,7 +529,7 @@ class Browser extends DashboardView {
           isLoadingInfoPanel: false,
           errorAggregatedData: error.message,
         });
-        this.showNote(this.state.errorAggregatedData, true);
+        this.showNote(error.message, true);
       }
     ).finally(() => {
       if (this.infoPanelQueries[objectId] === promise) {
