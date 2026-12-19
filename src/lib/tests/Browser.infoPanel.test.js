@@ -626,6 +626,59 @@ describe('Info panels of the data browser', () => {
     await waitFor(() => expect(getPanels()).toEqual(['A: 5', 'B: 5', 'C: 5']));
   });
 
+  it('show the new data when another browser tab shows them after the table was reloaded', async () => {
+    await renderBrowser();
+
+    await click('Hide 3 Panels');
+    rows.forEach(row => (row.count = 5));
+    await click('Refresh');
+    await waitFor(() => expect(getTableCounts()).toEqual(['5', '5', '5', '5']));
+    // The other tab changes the local storage, which this tab reads when it renders again
+    window.localStorage.setItem('aggregationPanelVisible', 'true');
+    checkRow(3);
+
+    await waitFor(() => expect(getPanels()).toEqual(['A: 5', 'B: 5', 'C: 5']));
+  });
+
+  it('request the data of each row once when they are shown after the table was reloaded', async () => {
+    await renderBrowser();
+    await click('Hide 3 Panels');
+    rows.forEach(row => (row.count = 5));
+    await click('Refresh');
+    await waitFor(() => expect(getTableCounts()).toEqual(['5', '5', '5', '5']));
+    const { panel } = cloudFunctions;
+    cloudFunctions.panel = jest.fn(panel);
+
+    await click('Show 3 Panels');
+    await waitFor(() => expect(getPanels()).toEqual(['A: 5', 'B: 5', 'C: 5']));
+
+    const requestedRows = cloudFunctions.panel.mock.calls.map(([{ name }]) => name);
+    expect(requestedRows).toEqual(['A', 'B', 'C']);
+  });
+
+  it('request the data of the other rows once when showing them selects the first row', async () => {
+    const infoPanel = [{ ...appConfig.infoPanel[0], classes: ['Item', 'Other'] }];
+    AJAX.get.mockResolvedValue({ apps: [{ ...appConfig, infoPanel }] });
+    window.localStorage.setItem('aggregationPanelAutoLoadFirstRow', 'true');
+    await renderBrowser();
+    await click('Hide 3 Panels');
+    // Opening another class and coming back leaves no row selected
+    await click('Other');
+    await waitFor(() => expect(getTableCounts()).toEqual([]));
+    await click('Item');
+    await waitFor(() => expect(getTableCounts()).toHaveLength(4));
+    const { panel } = cloudFunctions;
+    cloudFunctions.panel = jest.fn(panel);
+    isHeldBack = path => path === 'functions/panel';
+
+    await click('Show 3 Panels');
+    // The data of the other rows is requested with a delay
+    await new Promise(resolve => setTimeout(resolve, 500));
+
+    const requestedRows = cloudFunctions.panel.mock.calls.map(([{ name }]) => name);
+    expect(requestedRows.filter(name => name !== 'A')).toEqual(['B', 'C']);
+  });
+
   it('load data again that was still loading when the table was reloaded while they were hidden', async () => {
     await renderBrowser();
     isHeldBack = (path, data) => path === 'functions/panel' && data.object.objectId === 'idC';

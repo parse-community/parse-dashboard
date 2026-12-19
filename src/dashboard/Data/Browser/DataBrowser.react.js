@@ -517,6 +517,16 @@ export default class DataBrowser extends React.Component {
       });
     }
 
+    // Load missing panel data when the panels are shown, also if another browser tab shows them
+    if (
+      this.state.isPanelVisible &&
+      !prevState.isPanelVisible &&
+      !shouldClearPanels &&
+      this.state.selectedObjectId === prevState.selectedObjectId
+    ) {
+      this.loadMissingPanelData();
+    }
+
     // Note: We intentionally do NOT clear selectedObjectId when current becomes null.
     // Clicking toolbar menus sets current=null, but the info panel should persist.
 
@@ -687,6 +697,30 @@ export default class DataBrowser extends React.Component {
     this.setState({ multiPanelData: {}, prefetchCache: {}, loadingObjectIds: new Set() });
   }
 
+  // Loads the panel data of the displayed objects that is neither available nor loading
+  loadMissingPanelData() {
+    const { selectedObjectId, displayedObjectIds, panelCount, multiPanelData, loadingObjectIds } =
+      this.state;
+    if (
+      selectedObjectId &&
+      !multiPanelData[selectedObjectId] &&
+      !this.props.isLoadingCloudFunction
+    ) {
+      this.handleCallCloudFunction(
+        selectedObjectId,
+        this.props.className,
+        this.props.app.applicationId
+      );
+    }
+    if (panelCount > 1) {
+      displayedObjectIds.forEach(objectId => {
+        if (objectId !== selectedObjectId && !multiPanelData[objectId] && !loadingObjectIds.has(objectId)) {
+          this.fetchDataForMultiPanel(objectId);
+        }
+      });
+    }
+  }
+
   async handleRefresh() {
     // componentDidUpdate does not detect a refresh while the table is still loading
     this.clearPanelData();
@@ -796,16 +830,6 @@ export default class DataBrowser extends React.Component {
         this.props.className,
         this.props.app.applicationId
       );
-    }
-
-    // Fetch the data of the other panels that was cleared while the panels were hidden
-    if (newVisibility && this.state.panelCount > 1) {
-      const { selectedObjectId, multiPanelData, loadingObjectIds } = this.state;
-      this.state.displayedObjectIds.forEach(objectId => {
-        if (objectId !== selectedObjectId && !multiPanelData[objectId] && !loadingObjectIds.has(objectId)) {
-          this.fetchDataForMultiPanel(objectId);
-        }
-      });
     }
 
     if (!newVisibility && this.state.selectedObjectId) {
