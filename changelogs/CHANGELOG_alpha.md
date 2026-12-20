@@ -1,3 +1,10 @@
+## [10.0.1-alpha.14](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.13...10.0.1-alpha.14) (2026-12-20)
+
+
+### Bug Fixes
+
+* Adding an entry to a config array can turn off "Requires master key" ([#3574](https://github.com/parse-community/parse-dashboard/issues/3574)) ([bc7c5fd](https://github.com/parse-community/parse-dashboard/commit/bc7c5fda80b80a825163adb4197b770d96eecb71))
+
 ## [10.0.1-alpha.13](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.12...10.0.1-alpha.13) (2026-12-20)
 
 
