@@ -16,6 +16,7 @@ import { MemoryRouter } from 'react-router';
 import Parse from 'parse';
 import ParseApp from '../ParseApp';
 import { CurrentApp } from '../../context/currentApp';
+import { enterText } from './domHelpers';
 
 // Dragging column headers is not tested here, and Jest can't load these ESM-only packages
 jest.mock('react-dnd', () => ({
@@ -57,9 +58,19 @@ async function request(method, path, data) {
     case 'schemas':
     case 'schemas/':
       return { results: [{ className: 'Item', fields }] };
-    case 'classes/Item':
-      // A is the only object in the relation
-      return { results: rows.slice(0, data.where.$relatedTo ? 1 : data.limit) };
+    case 'classes/Item': {
+      const { objectId, name, $relatedTo } = data.where;
+      const results = rows.filter(
+        row =>
+          (!$relatedTo || related.includes(row.name)) &&
+          (!objectId?.$in || objectId.$in.includes(row.objectId)) &&
+          (typeof name !== 'string' || name === row.name)
+      );
+      const skip = data.skip || 0;
+      return data.count
+        ? { results: [], count: results.length }
+        : { results: results.slice(skip, skip + data.limit) };
+    }
     default:
       return { results: [], params: {} };
   }
@@ -67,6 +78,8 @@ async function request(method, path, data) {
 
 let container;
 let root;
+// The names of the objects in the relation
+let related;
 let errors;
 let onConfirm;
 
@@ -128,15 +141,47 @@ async function renderPicker(props) {
   });
 }
 
-async function renderRelationPicker() {
+async function renderRelationPicker(props) {
   const relation = new Parse.Relation(new Parse.Object('Item', { id: 'idD' }), 'items');
   relation.targetClassName = 'Item';
-  await renderPicker({ column: { name: 'items', type: 'Relation', targetClass: 'Item' }, relation });
+  await renderPicker({
+    column: { name: 'items', type: 'Relation', targetClass: 'Item' },
+    relation,
+    ...props,
+  });
+}
+
+// The names of the listed objects whose checkbox is ticked or not
+function getListedObjects() {
+  return [...document.querySelectorAll('.tableRow')].map(
+    row => `${row.textContent.match(/id(\w)/)[1]} ${row.querySelector('input').checked}`
+  );
+}
+
+function getIdField() {
+  return document.querySelector('input[placeholder^="ox0QZFl7eg"]');
+}
+
+// Clicks into the field with the IDs, enters a text if there is one, and leaves the field
+async function editIds(text) {
+  const input = getIdField();
+  await act(async () => input.focus());
+  if (text !== undefined) {
+    await act(async () => enterText(input, text));
+  }
+  await act(async () => input.blur());
+}
+
+async function setFilter(name) {
+  await dispatchMouseEvent(getByText(name), 'contextmenu');
+  await dispatchMouseEvent(getByText('Set filter'), 'mouseover');
+  await dispatchMouseEvent(getByText(`name equals ${name}`), 'click');
 }
 
 beforeEach(() => {
   global.IS_REACT_ACT_ENVIRONMENT = true;
   errors = [];
+  related = ['A'];
   onConfirm = jest.fn();
   window.addEventListener('error', handleError);
   jest.spyOn(Parse.CoreManager.getRESTController(), 'request').mockImplementation(request);
@@ -259,8 +304,115 @@ describe('ObjectPickerDialog', () => {
 
     await dispatchMouseEvent(getByText('Save Pointer'), 'click');
 
-    expect(document.querySelector('input[type="text"]').value).toBe('idA');
+    expect(getIdField().value).toBe('idA');
     expect(onConfirm).toHaveBeenCalledWith(['idA'], undefined);
+  });
+
+  it('keeps a pointer with an ID of any length if the field for the ID is left', async () => {
+    await renderPicker({ pointerId: 'idA' });
+
+    await editIds();
+    await dispatchMouseEvent(getByText('Save Pointer'), 'click');
+
+    expect(onConfirm).toHaveBeenCalledWith(['idA'], undefined);
+  });
+
+  it.each([
+    ['the field for the IDs is left', undefined, [], []],
+    ['IDs are entered', 'idA, idB,idC ,', ['idB', 'idC'], []],
+    ['all IDs are removed', '', [], ['idA']],
+  ])('returns the changes of a relation if %s', async (_, text, added, removed) => {
+    await renderRelationPicker();
+
+    await editIds(text);
+    await dispatchMouseEvent(getByText('Save Relation'), 'click');
+
+    const [[newIds, removedObjects]] = onConfirm.mock.calls;
+    expect(newIds).toEqual(added);
+    expect(removedObjects.map(({ id }) => id)).toEqual(removed);
+  });
+
+  it('lists the objects in pages and keeps the selection', async () => {
+    await renderRelationPicker();
+    expect(getListedObjects()).toEqual(['A true', 'B false']);
+    await dispatchMouseEvent(getCheckbox(1), 'click');
+
+    await dispatchMouseEvent(getByText('⮕'), 'click');
+    expect(getListedObjects()).toEqual(['C false']);
+    await dispatchMouseEvent(getCheckbox(0), 'click');
+    await dispatchMouseEvent(getByText('⬅︎'), 'click');
+    expect(getListedObjects()).toEqual(['A true', 'B true']);
+    await dispatchMouseEvent(getByText('Save Relation'), 'click');
+
+    expect(onConfirm).toHaveBeenCalledWith(['idB', 'idC'], []);
+  });
+
+  it('goes to the first page if a filter is set', async () => {
+    await renderPicker();
+    await dispatchMouseEvent(getByText('⮕'), 'click');
+
+    await setFilter('C');
+
+    expect(getListedObjects()).toEqual(['C false']);
+  });
+
+  it('selects the listed objects that are in a large relation', async () => {
+    related = ['A', 'C'];
+    await renderRelationPicker({ limit: 1 });
+    expect(getListedObjects()).toEqual(['A true']);
+
+    await dispatchMouseEvent(getByText('⮕'), 'click');
+    expect(getListedObjects()).toEqual(['B false']);
+    await dispatchMouseEvent(getByText('⮕'), 'click');
+    expect(getListedObjects()).toEqual(['C true']);
+    await dispatchMouseEvent(getCheckbox(0), 'click');
+    await dispatchMouseEvent(getByText('Save Relation'), 'click');
+
+    const [[added, removed]] = onConfirm.mock.calls;
+    expect(added).toEqual([]);
+    expect(removed.map(({ id }) => id)).toEqual(['idC']);
+  });
+
+  it('lists the page that was opened last if the responses arrive in another order', async () => {
+    await renderPicker({ limit: 1 });
+    const { request: send } = Parse.CoreManager.getRESTController();
+    const held = [];
+    send.mockImplementation(async (method, path, data) => {
+      if (path === 'classes/Item' && !data.count) {
+        await new Promise(resolve => held.push(resolve));
+      }
+      return request(method, path, data);
+    });
+
+    await dispatchMouseEvent(getByText('⮕'), 'click');
+    await dispatchMouseEvent(getByText('⮕'), 'click');
+    await act(async () => held[1]());
+    await act(async () => held[0]());
+
+    expect(getListedObjects()).toEqual(['C false']);
+  });
+
+  it('only ticks the checkbox for all objects if all listed objects are selected', async () => {
+    const getAll = () => document.querySelector('#browser-table input[type="checkbox"]');
+    await renderRelationPicker();
+    await setFilter('B');
+    expect(getListedObjects()).toEqual(['B false']);
+    expect([getAll().checked, getAll().indeterminate]).toEqual([false, false]);
+
+    await dispatchMouseEvent(getAll(), 'click');
+    expect(getListedObjects()).toEqual(['B true']);
+    expect(getAll().checked).toBe(true);
+
+    await dispatchMouseEvent(getAll(), 'click');
+    expect(getListedObjects()).toEqual(['B false']);
+  });
+
+  it('shows the context menu outside of the dialog, which would cut it off', async () => {
+    await renderPicker();
+
+    await dispatchMouseEvent(getByText('A'), 'contextmenu');
+
+    expect(getByText('Set filter').closest('[data-modal]')).toBeNull();
   });
 
   it('can be closed before the objects arrive', async () => {
