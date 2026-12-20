@@ -1183,10 +1183,10 @@ export default class DataBrowser extends React.Component {
             displayedObjectIds = data.slice(index, index + prevState.panelCount).map(({ id }) => id);
           }
 
-          // Load the data of the selected row again if it is stale
+          // Load the data of the selected row again if there is no fresh data in the cache
           const multiPanelData = { ...prevState.multiPanelData };
           const cached = prevState.prefetchCache[selectedObjectId];
-          if (cached && this.isStale(cached)) {
+          if (!cached || this.isStale(cached)) {
             delete multiPanelData[selectedObjectId];
           }
 

@@ -1028,17 +1028,19 @@ describe('Info panels of the data browser', () => {
     const infoPanel = [{ ...appConfig.infoPanel[0], classes: ['Item', 'Other'] }];
     AJAX.get.mockResolvedValue({ apps: [{ ...appConfig, infoPanel }] });
     window.localStorage.setItem('aggregationPanelAutoLoadFirstRow', 'true');
-    // The graph settings arrive after the rows
+    const heldGraphs = [];
     jest
       .spyOn(GraphPreferencesManager.prototype, 'getGraphs')
-      .mockImplementation(() => new Promise(resolve => setTimeout(() => resolve([]), 200)));
+      .mockImplementation(() => new Promise(resolve => heldGraphs.push(() => resolve([]))));
     await renderBrowser({ panelCount: 1 });
 
     await click('Other');
     await waitFor(() => expect(getTableCounts()).toEqual([]));
     await click('Item');
     await waitFor(() => expect(getPanels()).toEqual(['A: 0']));
-    await new Promise(resolve => setTimeout(resolve, 300));
+    // The graph settings arrive after the first row was selected
+    heldGraphs.forEach(release => release());
+    await new Promise(resolve => setTimeout(resolve, 100));
 
     expect(getPanels()).toEqual(['A: 0']);
   });
@@ -1165,6 +1167,22 @@ describe('Info panels of the data browser', () => {
     expect(requestedRows).toEqual(expected);
   });
 
+  it('request data that is older than the stale time when displayed rows are selected one after the other', async () => {
+    const infoPanel = [{ ...appConfig.infoPanel[0], prefetchObjects: 1, prefetchStale: 0.5 }];
+    AJAX.get.mockResolvedValue({ apps: [{ ...appConfig, infoPanel }] });
+    // Keeps the same rows displayed when another displayed row is selected
+    window.localStorage.setItem('aggregationPanelBatchNavigate', 'false');
+    await renderBrowser();
+    await new Promise(resolve => setTimeout(resolve, 600));
+    rows.forEach(row => (row.count = 5));
+
+    await click('B');
+    await waitFor(() => expect(getPanels()).toEqual(['A: 0', 'B: 5', 'C: 0']));
+    await click('C');
+
+    await waitFor(() => expect(getPanels()).toEqual(['A: 0', 'B: 5', 'C: 5']));
+  });
+
   it('request data that is older than the stale time once if the panel function fails', async () => {
     jest.spyOn(console, 'error').mockImplementation(() => {});
     const infoPanel = [{ ...appConfig.infoPanel[0], prefetchStale: 0.5 }];
@@ -1213,11 +1231,13 @@ describe('Info panels of the data browser', () => {
     // The reload button appears after 3 seconds of loading
     await new Promise(resolve => setTimeout(resolve, 3_000));
     rows[1].count = 5;
+    const requestedRows = recordPanelRequests();
     dispatchMouseEvent(await waitFor(getReloadButton), 'click');
     await waitFor(() => expect(heldResponses).toHaveLength(2));
 
     // The panel of A keeps its data while the panel of B reloads
     expect(getPanels()).toEqual(['A: 0', '']);
+    expect(requestedRows).toEqual(['B']);
     heldResponses[1]();
     await waitFor(() => expect(getPanels()).toEqual(['A: 0', 'B: 5']));
     // The response to the first request is outdated
