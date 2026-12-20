@@ -1,3 +1,10 @@
+## [10.0.1-alpha.18](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.17...10.0.1-alpha.18) (2026-12-20)
+
+
+### Bug Fixes
+
+* Object picker in edit row dialog drops object IDs, lists only the first page and hides errors; at most 100 rows are attached or cloned at once ([#3578](https://github.com/parse-community/parse-dashboard/issues/3578)) ([5e07835](https://github.com/parse-community/parse-dashboard/commit/5e078356c277be5113eddccb5bcba72d48006b38))
+
 ## [10.0.1-alpha.17](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.16...10.0.1-alpha.17) (2026-12-20)
 
 
