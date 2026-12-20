@@ -78,10 +78,14 @@ export default class ObjectPickerDialog extends React.Component {
       this.showError(error);
       return;
     }
-    this.setState(result);
     if (this.props.relation) {
-      this.selectRelationRows(result.data).catch(e => this.showError(e));
+      // Select the objects before they are listed, so that their checkboxes are right from the start
+      await this.selectRelationRows(result.data).catch(e => this.showError(e));
+      if (this.lastRequest !== request) {
+        return;
+      }
     }
+    this.setState(result);
   }
 
   showError(error) {

@@ -379,6 +379,25 @@ describe('ObjectPickerDialog', () => {
     expect(removed.map(({ id }) => id)).toEqual(['idC']);
   });
 
+  it('lists the objects once it is known which of them are in a large relation', async () => {
+    related = ['A', 'C'];
+    await renderRelationPicker({ limit: 2 });
+    const { request: send } = Parse.CoreManager.getRESTController();
+    let respond;
+    send.mockImplementation(async (method, path, data) => {
+      if (data?.where?.$relatedTo) {
+        await new Promise(resolve => (respond = resolve));
+      }
+      return request(method, path, data);
+    });
+
+    await dispatchMouseEvent(getByText('⮕'), 'click');
+    expect(getListedObjects()).toEqual([]);
+    await act(async () => respond());
+
+    expect(getListedObjects()).toEqual(['C true']);
+  });
+
   it('shows an error and keeps the list if the relation can not be loaded', async () => {
     const showNote = jest.fn();
     const { request: send } = Parse.CoreManager.getRESTController();
