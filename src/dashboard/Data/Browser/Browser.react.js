@@ -3325,6 +3325,7 @@ class Browser extends DashboardView {
           schema={this.props.schema}
           useMasterKey={this.state.useMasterKey}
           limit={this.state.limit}
+          showNote={this.showNote}
         />
       );
     } else if (this.state.rowsToExport) {
