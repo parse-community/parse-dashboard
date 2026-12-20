@@ -273,6 +273,15 @@ describe('Data browser', () => {
     expect(checkbox.querySelector('svg')).toBeNull();
   });
 
+  it('shows the class level permissions with a user field that does not exist anymore', async () => {
+    schemas.Item.classLevelPermissions.readUserFields = ['owner'];
+    await renderBrowser();
+
+    await openPermissions();
+
+    expect(getByText('field not found').previousSibling.textContent).toBe('owner');
+  });
+
   it('shows the error if the class level permissions can not be saved', async () => {
     await renderBrowser();
     await openPermissions();
