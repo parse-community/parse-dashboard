@@ -1154,8 +1154,12 @@ export default class DataBrowser extends React.Component {
   setEditing(editing) {
     if (this.props.updateRow) {
       if (this.state.editing !== editing) {
-        // The edited cell stays the same if another cell is selected while editing
-        this.setState(({ current }) => ({ editing, editingCell: editing ? current : null }));
+        this.setState(({ current }) => {
+          // The edited cell stays the same if another cell is selected while editing
+          const editingCell = editing ? current : null;
+          // No cell is selected if a range of cells was selected with a double click
+          return { editing: !!editingCell, editingCell };
+        });
       }
     }
   }

@@ -343,6 +343,31 @@ describe('Data browser', () => {
       expect(savedRows).toEqual([{ idA: { name: 'edited' } }]);
     });
 
+    it('is still possible after a double click that selects a range of cells', async () => {
+      await renderBrowser();
+      await click('A');
+      // Selecting a range unselects the single cell
+      await click('2', { shiftKey: true });
+      dispatchMouseEvent(getByText('2'), 'dblclick', { shiftKey: true });
+
+      await edit('A', 'edited');
+      await click('B');
+      await waitFor(() => expect(savedRows).not.toEqual([]));
+
+      expect(savedRows).toEqual([{ idA: { name: 'edited' } }]);
+    });
+
+    it('opens the ACL of a row from the dialog to edit the row', async () => {
+      schemas.Item.fields.ACL = { type: 'ACL' };
+      await renderBrowser();
+
+      dispatchMouseEvent(getByText('B'), 'contextmenu');
+      await click('Edit row');
+      await click('Edit ACL');
+
+      await waitFor(() => getByText('Save ACL'));
+    });
+
     it('keeps the text in a new row when an existing row is clicked', async () => {
       await renderBrowser();
       await click('Edit');
