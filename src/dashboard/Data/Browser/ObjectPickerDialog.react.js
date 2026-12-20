@@ -136,8 +136,8 @@ export default class ObjectPickerDialog extends React.Component {
       return {
         initialRelationData: [...initialRelationData, ...added],
         selection: { ...selection, ...Object.fromEntries(newIds.map(id => [id, true])) },
-        // Keep the text, because the user can be editing it
-        selectionInput: [selectionInput, ...newIds].filter(Boolean).join(', '),
+        // Keep the text at the end, because the user can be entering an ID
+        selectionInput: [...newIds, selectionInput].filter(Boolean).join(', '),
       };
     });
   }

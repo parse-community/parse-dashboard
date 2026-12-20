@@ -436,6 +436,31 @@ describe('ObjectPickerDialog', () => {
     expect(removed.map(({ id }) => id)).toEqual(['idC']);
   });
 
+  it('keeps an object in a large relation that is found while an ID is entered', async () => {
+    related = ['A', 'C'];
+    await renderRelationPicker({ limit: 1 });
+    const { request: send } = Parse.CoreManager.getRESTController();
+    let respond;
+    send.mockImplementation(async (method, path, data) => {
+      if (data?.where?.$relatedTo && data.where.objectId?.$in.includes('idC')) {
+        await new Promise(resolve => (respond = resolve));
+      }
+      return request(method, path, data);
+    });
+    await dispatchMouseEvent(getByText('⮕'), 'click');
+    await dispatchMouseEvent(getByText('⮕'), 'click');
+
+    await act(async () => getIdField().focus());
+    await act(async () => enterText(getIdField(), 'idA, id'));
+    await act(async () => respond());
+    // The cursor is at the end of the text
+    await act(async () => enterText(getIdField(), `${getIdField().value}B`));
+    await act(async () => getIdField().blur());
+    await dispatchMouseEvent(getByText('Save Relation'), 'click');
+
+    expect(onConfirm).toHaveBeenCalledWith(['idB'], []);
+  });
+
   it('shows an error and keeps the list if the relation can not be loaded', async () => {
     const showNote = jest.fn();
     const { request: send } = Parse.CoreManager.getRESTController();
