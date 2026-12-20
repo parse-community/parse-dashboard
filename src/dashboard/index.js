@@ -12,6 +12,7 @@ import installDevTools from 'immutable-devtools';
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import Dashboard from './Dashboard';
+import rootOptions from './rootOptions';
 import registerServiceWorker from '../registerServiceWorker';
 // GraphiQL 5 uses Monaco; register its web workers once before the app mounts.
 import 'graphiql/setup-workers/webpack';
@@ -21,6 +22,6 @@ require('stylesheets/fonts.scss');
 installDevTools(Immutable);
 
 const path = window.PARSE_DASHBOARD_PATH || '/';
-const root = createRoot(document.getElementById('browser_mount'));
+const root = createRoot(document.getElementById('browser_mount'), rootOptions);
 root.render(<Dashboard path={path} />);
 registerServiceWorker();

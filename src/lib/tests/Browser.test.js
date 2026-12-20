@@ -32,6 +32,9 @@ jest.mock('../../components/ScrollHint/ScrollHint.scss', () => ({ scrollHint: 's
 
 const copy = require('copy-to-clipboard');
 const Browser = require('../../dashboard/Data/Browser/Browser.react').default;
+const { BROWSER_LAST_LOCATION } = require('../../dashboard/Data/Browser/Browser.react');
+const BrowserTable = require('../../dashboard/Data/Browser/BrowserTable.react').default;
+const rootOptions = require('../../dashboard/rootOptions').default;
 
 const publicPermissions = () =>
   Object.fromEntries(
@@ -141,16 +144,21 @@ function getDialogField(selector) {
   return field;
 }
 
-async function renderBrowser({ Router = MemoryRouter } = {}) {
+function showBrowser({ Router = MemoryRouter } = {}) {
   root.render(
     <Router initialEntries={['/apps/App/browser/Item']}>
       <CurrentApp.Provider value={app}>
         <Routes>
           <Route path="/apps/:appId/browser/:className" element={<Browser />} />
+          <Route path="/apps/:appId/browser" element={<Browser />} />
         </Routes>
       </CurrentApp.Provider>
     </Router>
   );
+}
+
+async function renderBrowser(options) {
+  showBrowser(options);
   await waitFor(() => getByText(rows[0].name));
   // The count and the permissions are loaded after the rows
   await waitFor(() => getByText(`${rows.length} objects • Public Read and Write enabled`));
@@ -498,6 +506,60 @@ describe('Data browser', () => {
       await waitFor(() => expect(savedRows).not.toEqual([]));
 
       expect(savedRows[0].idA.others.objects).toHaveLength(150);
+    });
+  });
+
+  describe('the last opened location', () => {
+    const getUrl = () => window.location.pathname + window.location.search;
+
+    function rememberLocation(location) {
+      window.localStorage.setItem(BROWSER_LAST_LOCATION, JSON.stringify([{ appId: 'App', location }]));
+    }
+
+    it('is not opened if the URL names a class', async () => {
+      rememberLocation('/apps/App/browser/Other');
+      window.history.pushState(null, '', '/apps/App/browser/Item');
+
+      await renderBrowser({ Router: BrowserRouter });
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      expect(getUrl()).toBe('/apps/App/browser/Item');
+    });
+
+    it('is opened if the URL names no class', async () => {
+      window.history.pushState(null, '', '/apps/App/browser/Item?limit=10');
+      await renderBrowser({ Router: BrowserRouter });
+      // Another page of the dashboard is opened
+      flushSync(() => root.render(<div />));
+
+      window.history.pushState(null, '', '/apps/App/browser');
+      await renderBrowser({ Router: BrowserRouter });
+
+      await waitFor(() => expect(getUrl()).toBe('/apps/App/browser/Item?limit=10'));
+    });
+
+    it('is not opened if the page crashed there', async () => {
+      root.unmount();
+      root = createRoot(container, rootOptions);
+      window.history.pushState(null, '', '/apps/App/browser/Item');
+      await renderBrowser({ Router: BrowserRouter });
+      await click('Other');
+      await waitFor(() => getByText('0 objects • Public Read and Write enabled'));
+      const crash = jest.spyOn(BrowserTable.prototype, 'render').mockImplementation(() => {
+        throw new Error('Crash');
+      });
+      await click('Refresh');
+      await waitFor(() => expect(container.textContent).toBe(''));
+      crash.mockRestore();
+      // jsdom has no reportError, so the error is reported as an error event like React does
+      expect(errors).toEqual(['Crash']);
+
+      window.history.pushState(null, '', '/apps/App/browser');
+      showBrowser({ Router: BrowserRouter });
+      await waitFor(() => getByText('Create a class'));
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      expect(getUrl()).toBe('/apps/App/browser');
     });
   });
 
