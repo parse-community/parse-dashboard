@@ -128,7 +128,11 @@ export default class SecurityDialog extends React.Component {
             validateEntry(this.props.userPointers, entry, parseServerSupportsPointerPermissions)
           }
           onCancel={this.handleClose}
-          onConfirm={perms => this.props.onChangeCLP(perms).then(this.handleClose)}
+          onConfirm={perms =>
+            this.props
+              .onChangeCLP(perms)
+              .then(this.handleClose, error => this.props.showNote(error.message, true))
+          }
         />
       );
     }

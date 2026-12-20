@@ -136,11 +136,11 @@ export default class SecureFieldsDialog extends React.Component {
             validateEntry(this.props.userPointers, entry, parseServerSupportsPointerPermissions)
           }
           onCancel={this.handleClose}
-          onConfirm={protectedFields => {
-            const newPerms = this.props.perms;
-            newPerms.protectedFields = protectedFields;
-            this.props.onChangeCLP(newPerms).then(this.handleClose);
-          }}
+          onConfirm={protectedFields =>
+            this.props
+              .onChangeCLP({ ...this.props.perms, protectedFields })
+              .then(this.handleClose, error => this.props.showNote(error.message, true))
+          }
         />
       );
     }

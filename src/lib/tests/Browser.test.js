@@ -55,6 +55,11 @@ let savedRows;
 let heldResponses;
 // Errors that are thrown in event listeners
 let errors;
+// The error of the server when a schema is changed, or null if it is changed
+let schemaError;
+const readOnlyError = 'read-only masterKey isn\'t allowed to update a schema.';
+// The callbacks of the intersection observers
+let observers;
 
 function handleError(event) {
   event.preventDefault();
@@ -81,6 +86,9 @@ async function request(method, path, data) {
   if (route === 'schemas') {
     if (method === 'GET') {
       return { results: Object.values(schemas) };
+    }
+    if (schemaError) {
+      throw new Parse.Error(Parse.Error.OPERATION_FORBIDDEN, schemaError);
     }
     const { fields, classLevelPermissions } = schemas[className] || {
       fields: { objectId: { type: 'String' } },
@@ -179,6 +187,8 @@ beforeEach(() => {
   savedRows = [];
   heldResponses = null;
   errors = [];
+  schemaError = null;
+  observers = [];
   window.addEventListener('error', handleError);
   // The schema of an app is kept between tests, so that every test needs its own app
   const appConfig = {
@@ -207,6 +217,9 @@ beforeEach(() => {
   window.fetch = jest.fn().mockResolvedValue({ headers: new Headers() });
   // jsdom does not implement scrolling and this observer
   window.IntersectionObserver = class {
+    constructor(callback) {
+      observers.push(callback);
+    }
     observe() {}
     unobserve() {}
     disconnect() {}
@@ -258,6 +271,107 @@ describe('Data browser', () => {
     await click('Class Level Permissions');
     const checkbox = await waitFor(() => getByText('Add field').parentElement);
     expect(checkbox.querySelector('svg')).toBeNull();
+  });
+
+  it('shows the error if the class level permissions can not be saved', async () => {
+    await renderBrowser();
+    await openPermissions();
+    schemaError = readOnlyError;
+
+    await click('Add field');
+    await click('Save CLP');
+
+    await waitFor(() => getByText(schemaError));
+    expect(getByText('Edit Class Level Permissions')).toBeDefined();
+  });
+
+  describe('the protected fields', () => {
+    async function openProtectedFields() {
+      await click('Security');
+      await click('Protected Fields');
+      await waitFor(() => getByText('Edit Protected Fields'));
+    }
+
+    // The options of the open picker of fields
+    function getOptions() {
+      return [...document.querySelectorAll('.option')];
+    }
+
+    function getOption(field) {
+      const option = getOptions().find(({ firstChild }) => firstChild.textContent === field);
+      if (!option) {
+        throw new Error(`No option ${field}`);
+      }
+      return option;
+    }
+
+    beforeEach(() => {
+      schemas.Item.fields.author = { type: 'Pointer', targetClass: '_User' };
+      schemas.Item.classLevelPermissions.protectedFields = { '*': [] };
+      schemas.Other.fields.secret = { type: 'String' };
+      schemas.Other.fields.owner = { type: 'Pointer', targetClass: '_User' };
+    });
+
+    it('lists only the fields of the class', async () => {
+      await renderBrowser();
+      await openProtectedFields();
+
+      await click('All fields allowed. Click to protect.');
+
+      await waitFor(() => getOption('name'));
+      expect(getOptions().map(({ firstChild }) => firstChild.textContent)).toEqual([
+        'name',
+        'count',
+        'author',
+      ]);
+    });
+
+    it.each([
+      ['Class Level Permissions', ['role:', 'author']],
+      ['Protected Fields', ['authenticated', 'role:', 'userField:author']],
+    ])('suggests only the user fields of the class in the dialog %s', async (dialog, suggestions) => {
+      await renderBrowser();
+      await click('Security');
+      await click(dialog);
+
+      const input = await waitFor(() => getByText(`Edit ${dialog}`) && document.querySelector('input[role="combobox"]'));
+      input.focus();
+
+      await waitFor(() => expect(document.querySelectorAll('.suggestions li').length).toBeGreaterThan(0));
+      expect([...document.querySelectorAll('.suggestions li')].map(({ textContent }) => textContent)).toEqual(
+        suggestions
+      );
+    });
+
+    it('shows the error if the fields can not be saved, and keeps the saved fields', async () => {
+      await renderBrowser();
+      await openProtectedFields();
+      schemaError = readOnlyError;
+
+      await click('All fields allowed. Click to protect.');
+      dispatchMouseEvent(await waitFor(() => getOption('name')), 'click');
+      await click('Save');
+
+      await waitFor(() => getByText(schemaError));
+      expect(getByText('Edit Protected Fields')).toBeDefined();
+      await click('Cancel');
+      await openProtectedFields();
+      expect(getByText('All fields allowed. Click to protect.')).toBeDefined();
+    });
+
+    it('hides the suggestions without an error while the field to add a row is out of view', async () => {
+      await renderBrowser();
+      const count = observers.length;
+      await openProtectedFields();
+      const [notify] = observers.slice(count);
+      document.querySelector('input[role="combobox"]').focus();
+      await waitFor(() => expect(document.querySelector('.suggestions')).not.toBeNull());
+
+      notify([{ intersectionRatio: 0 }]);
+      await waitFor(() => expect(document.querySelector('.suggestions')).toBeNull());
+      notify([{ intersectionRatio: 1 }]);
+      await waitFor(() => expect(document.querySelector('.suggestions')).not.toBeNull());
+    });
   });
 
   it('clears the dialog to add a column when another one is added', async () => {

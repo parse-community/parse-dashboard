@@ -51,6 +51,7 @@ const BrowserToolbar = ({
   onExecuteScriptRows,
   onDropClass,
   onChangeCLP,
+  showNote,
   onRefresh,
   onEditPermissions,
   hidePerms,
@@ -271,15 +272,6 @@ const BrowserToolbar = ({
           type,
           targetClass,
         };
-
-        columns[col] = { type, targetClass };
-
-        if (col === 'objectId' || (isUnique && col !== uniqueField)) {
-          return;
-        }
-        if ((type === 'Pointer' && targetClass === '_User') || type === 'Array') {
-          userPointers.push(col);
-        }
       });
     } else {
       console.log(`Class ${className} not found in schema.`);
@@ -596,6 +588,7 @@ const BrowserToolbar = ({
           columns={columns}
           className={classNameForEditors}
           onChangeCLP={onChangeCLP}
+          showNote={showNote}
           userPointers={userPointers}
           title="ClassLevelPermissions"
           icon="locked-solid"
@@ -611,6 +604,7 @@ const BrowserToolbar = ({
         perms={perms}
         className={classNameForEditors}
         onChangeCLP={onChangeCLP}
+        showNote={showNote}
         userPointers={userPointers}
         title="ProtectedFields"
         icon="locked-solid"
