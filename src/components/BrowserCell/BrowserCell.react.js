@@ -462,7 +462,7 @@ export default class BrowserCell extends Component {
 
     const pointerClassName =
       (value && value.className) || (this.props.field === 'objectId' && this.props.className);
-    if (pointerClassName) {
+    if (pointerClassName && onPointerClick) {
       const relatedRecordsMenuItem = {
         text: 'Related records',
         items: [],
@@ -536,7 +536,7 @@ export default class BrowserCell extends Component {
     const { value, type, schema, onPointerClick } = this.props;
 
     // Only show for Number type cells with a value
-    if (type !== 'Number' || value === undefined || value === null) {
+    if (type !== 'Number' || value === undefined || value === null || !onPointerClick) {
       return;
     }
 
@@ -730,7 +730,7 @@ export default class BrowserCell extends Component {
         className={classes.join(' ')}
         style={style}
         onClick={e => {
-          if (e.metaKey === true && type === 'Pointer') {
+          if (e.metaKey === true && type === 'Pointer' && onPointerCmdClick) {
             onPointerCmdClick(value);
           } else {
             setCopyableValue(hidden ? undefined : this.copyableValue);

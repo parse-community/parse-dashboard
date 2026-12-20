@@ -83,11 +83,11 @@ export default class BrowserRow extends Component {
       rowStyle.background = highlightColor;
     }
     return (
-      <div className={styles.tableRow} style={rowStyle} onMouseOver={() => onMouseOverRow(obj.id)}>
+      <div className={styles.tableRow} style={rowStyle} onMouseOver={() => onMouseOverRow?.(obj.id)}>
         <span
           className={styles.checkCell}
           onMouseUp={onMouseUpRowCheckBox}
-          onMouseOver={() => onMouseOverRowCheckBox(obj.id)}
+          onMouseOver={() => onMouseOverRowCheckBox?.(obj.id)}
           style={{
             position: 'sticky',
             left: 0,
@@ -100,7 +100,7 @@ export default class BrowserRow extends Component {
             type="checkbox"
             checked={!!selection['*'] || !!selection[obj.id]}
             onChange={e => selectRow(obj.id, e.target.checked)}
-            onMouseDown={e => onMouseDownRowCheckBox(e.target.checked)}
+            onMouseDown={e => onMouseDownRowCheckBox?.(e.target.checked)}
           />
         </span>
         {showRowNumber && (

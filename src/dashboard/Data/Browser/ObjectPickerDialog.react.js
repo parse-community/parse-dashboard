@@ -15,14 +15,12 @@ import stylesDataBrowserHeaderBar from 'components/DataBrowserHeaderBar/DataBrow
 import stylesFooter from 'components/Modal/Modal.scss';
 import { CurrentApp } from 'context/currentApp';
 
-// The initial and max amount of rows fetched by lazy loading
-const SELECTION_INPUT_ID = 'selectionInput';
-
 export default class ObjectPickerDialog extends React.Component {
   static contextType = CurrentApp;
   constructor(props) {
     super(props);
 
+    const { pointerId } = props;
     this.state = {
       data: null,
       counts: {},
@@ -30,10 +28,10 @@ export default class ObjectPickerDialog extends React.Component {
       filters: new List(),
       lastMax: -1,
       ordering: '-createdAt',
-      selection: {},
+      selection: pointerId ? { [pointerId]: true } : {},
       // initial relation ids -> currently saved in database
       initialRelationData: [],
-      selectionInput: '',
+      selectionInput: pointerId || '',
       disableDataBrowserKeyControls: false,
     };
 
@@ -49,23 +47,11 @@ export default class ObjectPickerDialog extends React.Component {
 
   async componentWillMount() {
     const { filters } = this.state;
-    const { className, pointerId, relation } = this.props;
+    const { className, relation } = this.props;
     await this.fetchData(className, filters);
-    if (pointerId) {
-      this.selectRow(pointerId, true);
-    }
     if (relation) {
       this.selectRelationRows(relation, filters);
     }
-    document
-      .getElementById(SELECTION_INPUT_ID)
-      .addEventListener('focus', this.disableDataBrowserKeyControls);
-  }
-
-  componentWillUnmount() {
-    document
-      .getElementById(SELECTION_INPUT_ID)
-      .addEventListener('focus', this.disableDataBrowserKeyControls);
   }
 
   disableDataBrowserKeyControls() {
@@ -198,38 +184,27 @@ export default class ObjectPickerDialog extends React.Component {
   }
 
   async updateFilters(filters) {
-    const { selection } = this.state;
     const { className } = this.props;
-    this.setState({
-      filters: filters,
-      selection: {},
-    });
+    this.setState({ filters });
     await this.fetchData(className, filters);
-    Object.keys(selection).forEach(id => this.selectRow(id, true));
   }
 
   async updateOrdering(ordering) {
     const { className } = this.props;
-    const { filters, selection } = this.state;
-    this.setState({
-      ordering: ordering,
-      selection: {},
-    });
+    const { filters } = this.state;
+    this.setState({ ordering });
     await this.fetchData(className, filters);
-    Object.keys(selection).forEach(id => this.selectRow(id, true));
     ColumnPreferences.getColumnSort(ordering, this.context.applicationId, className);
   }
 
   async refresh() {
     const { className } = this.props;
-    const { filters, selection } = this.state;
+    const { filters } = this.state;
     this.setState({
       data: null,
       lastMax: -1,
-      selection: {},
     });
     await this.fetchData(className, filters);
-    Object.keys(selection).forEach(id => this.selectRow(id, true));
   }
 
   selectRow(id, checked) {
@@ -273,7 +248,7 @@ export default class ObjectPickerDialog extends React.Component {
     const { selection, initialRelationData } = this.state;
     const currentSelection = Object.keys(selection);
     const newValue = isRelation
-      ? currentSelection.filter(id => !initialRelationData.includes({ id }))
+      ? currentSelection.filter(id => !initialRelationData.some(object => object.id === id))
       : currentSelection;
     const toDelete = isRelation
       ? initialRelationData.filter(({ id }) => !currentSelection.includes(id))
@@ -282,7 +257,7 @@ export default class ObjectPickerDialog extends React.Component {
   }
 
   render() {
-    const { schema, column, className, onCancel } = this.props;
+    const { schema, column, className, limit, onCancel } = this.props;
     const {
       data,
       counts,
@@ -323,7 +298,6 @@ export default class ObjectPickerDialog extends React.Component {
           <div style={{ textAlign: 'right' }} className={stylesFooter.footer}>
             <div className={stylesBrowser.selectionInputWrapper}>
               <TextInput
-                id={SELECTION_INPUT_ID}
                 monospace={true}
                 height="30px"
                 placeholder={
@@ -336,6 +310,7 @@ export default class ObjectPickerDialog extends React.Component {
                     disableDataBrowserKeyControls: true,
                   })
                 }
+                onFocus={this.disableDataBrowserKeyControls}
                 onBlur={newValue => this.updateSelectionFromInput(newValue)}
               />
             </div>
@@ -395,6 +370,8 @@ export default class ObjectPickerDialog extends React.Component {
             className={className}
             fetchNextPage={this.fetchNextPage}
             maxFetched={lastMax}
+            skip={0}
+            limit={limit}
             selectRow={this.selectRow}
             selection={selection}
             data={data}
