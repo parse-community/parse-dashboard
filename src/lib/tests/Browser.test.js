@@ -12,7 +12,7 @@ import './polyfillTextEncoder';
 import React from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import { BrowserRouter, MemoryRouter, Route, Routes } from 'react-router';
 import Parse from 'parse';
 import * as AJAX from '../AJAX';
 import ParseApp from '../ParseApp';
@@ -118,19 +118,19 @@ function getDialogField(selector) {
   return field;
 }
 
-async function renderBrowser() {
+async function renderBrowser({ Router = MemoryRouter } = {}) {
   root.render(
-    <MemoryRouter initialEntries={['/apps/App/browser/Item']}>
+    <Router initialEntries={['/apps/App/browser/Item']}>
       <CurrentApp.Provider value={app}>
         <Routes>
           <Route path="/apps/:appId/browser/:className" element={<Browser />} />
         </Routes>
       </CurrentApp.Provider>
-    </MemoryRouter>
+    </Router>
   );
-  await waitFor(() => getByText('A'));
+  await waitFor(() => getByText(rows[0].name));
   // The count and the permissions are loaded after the rows
-  await waitFor(() => getByText('2 objects • Public Read and Write enabled'));
+  await waitFor(() => getByText(`${rows.length} objects • Public Read and Write enabled`));
 }
 
 function pressKey(keyCode, options) {
@@ -287,6 +287,70 @@ describe('Data browser', () => {
     await waitFor(() => getByText('Entry added to list'));
     expect(config).toEqual({ params: { list: ['a', 'A'] }, masterKeyOnly: { list: true } });
     expect(changedAppId).toBe(app.applicationId);
+  });
+
+  describe('the history of the browser', () => {
+    async function renderAtUrl() {
+      window.history.pushState(null, '', '/apps/App/browser/Item');
+      await renderBrowser({ Router: BrowserRouter });
+    }
+
+    const getUrl = () => window.location.pathname + window.location.search;
+
+    async function setPageSize(size) {
+      const select = container.querySelector('select');
+      select.value = `${size}`;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      await waitFor(() => expect(getUrl()).toContain(`limit=${size}`));
+    }
+
+    it('leads back to the previous class if a class without objects was opened', async () => {
+      await renderAtUrl();
+      await click('Other');
+      await waitFor(() => getByText('0 objects • Public Read and Write enabled'));
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      window.history.back();
+
+      await waitFor(() => expect(getUrl()).toBe('/apps/App/browser/Item'));
+      await waitFor(() => getByText('A'));
+    });
+
+    it('contains a changed page size once', async () => {
+      await renderAtUrl();
+      const { length } = window.history;
+
+      await setPageSize(10);
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      expect(window.history).toHaveLength(length + 1);
+    });
+
+    it('contains each page that was opened', async () => {
+      rows = Array.from({ length: 25 }, (_, i) => ({ objectId: `id${i}`, name: `name ${i}`, count: i }));
+      await renderAtUrl();
+      await setPageSize(10);
+      const { length } = window.history;
+
+      await click('⮕');
+      await waitFor(() => expect(getUrl()).toBe('/apps/App/browser/Item?skip=10&limit=10'));
+      window.history.back();
+
+      await waitFor(() => expect(getUrl()).toBe('/apps/App/browser/Item?limit=10'));
+      expect(window.history).toHaveLength(length + 1);
+    });
+
+    it('does not change if the field for the page is left without a change', async () => {
+      await renderAtUrl();
+      const { length } = window.history;
+      const page = [...container.querySelectorAll('input[type="text"]')].pop();
+
+      page.focus();
+      page.blur();
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      expect(window.history).toHaveLength(length);
+    });
   });
 
   describe('editing a cell', () => {
