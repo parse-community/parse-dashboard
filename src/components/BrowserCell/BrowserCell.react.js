@@ -71,7 +71,8 @@ export default class BrowserCell extends Component {
       );
       let value = this.props.value;
       let dataValue = this.props.value.id || this.props.value.objectId;
-      if (defaultPointerKey !== 'objectId') {
+      // A raw pointer, like a unique value, has no fields to show
+      if (defaultPointerKey !== 'objectId' && !this.props.value.__type) {
         dataValue = this.props.value.get(defaultPointerKey);
         if (dataValue && typeof dataValue === 'object') {
           if (dataValue instanceof Date) {

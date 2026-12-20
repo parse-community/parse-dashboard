@@ -35,6 +35,7 @@ const Browser = require('../../dashboard/Data/Browser/Browser.react').default;
 const { BROWSER_LAST_LOCATION } = require('../../dashboard/Data/Browser/Browser.react');
 const BrowserTable = require('../../dashboard/Data/Browser/BrowserTable.react').default;
 const rootOptions = require('../../dashboard/rootOptions').default;
+const ColumnPreferences = require('../ColumnPreferences');
 
 const publicPermissions = () =>
   Object.fromEntries(
@@ -84,6 +85,12 @@ async function request(method, path, data) {
   if (route === 'classes' && method === 'PUT') {
     savedRows.push({ [path.split('/')[2]]: data });
     return { updatedAt: new Date().toISOString() };
+  }
+  if (route === 'aggregate' && data.distinct) {
+    // Parse Server returns the distinct values without null, and pointers as JSON
+    const values = rows.map(row => row[data.distinct]).filter(value => value != null);
+    const keys = values.map(value => JSON.stringify(value));
+    return { results: values.filter((_, i) => keys.indexOf(keys[i]) === i) };
   }
   if (route === 'functions') {
     return { result: 'Done' };
@@ -441,6 +448,24 @@ describe('Data browser', () => {
 
     await waitFor(() => expect(schemas.Item.fields.created).toBeDefined());
     await waitFor(() => expect(getDialogField('input').value).toBe(''));
+  });
+
+  it.each([
+    ['_User', 'objectId'],
+    ['_User', 'username'],
+    ['Other', 'objectId'],
+    ['Other', 'name'],
+  ])('shows the unique values of a pointer field to %s with the pointer key %s', async (targetClass, pointerKey) => {
+    ColumnPreferences.setPointerDefaultKey(app.applicationId, targetClass, pointerKey);
+    schemas.Item.fields.owner = { type: 'Pointer', targetClass };
+    rows.forEach(row => (row.owner = { __type: 'Pointer', className: targetClass, objectId: 'owner1' }));
+    const filters = JSON.stringify([{ field: 'owner', constraint: 'unique' }]);
+    window.history.pushState(null, '', `/apps/App/browser/Item?filters=${encodeURIComponent(filters)}`);
+
+    showBrowser({ Router: BrowserRouter });
+
+    await waitFor(() => getByText('owner1'));
+    expect(errors).toEqual([]);
   });
 
   it('copies the selected range of cells after a right-click', async () => {
