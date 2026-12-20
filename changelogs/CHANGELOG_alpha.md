@@ -1,3 +1,10 @@
+## [10.0.1-alpha.10](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.9...10.0.1-alpha.10) (2026-12-20)
+
+
+### Bug Fixes
+
+* Object picker in edit row dialog shows no rows and loses the selection while loading ([#3566](https://github.com/parse-community/parse-dashboard/issues/3566)) ([9392912](https://github.com/parse-community/parse-dashboard/commit/9392912b72c0de353ffe4432a668f2fec6efebf9))
+
 ## [10.0.1-alpha.9](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.8...10.0.1-alpha.9) (2026-12-20)
 
 
