@@ -64,6 +64,13 @@ const schema = {
   classLevelPermissions: {},
 };
 
+// A class without rows
+const otherSchema = {
+  className: 'Other',
+  fields: { objectId: { type: 'String' } },
+  classLevelPermissions: {},
+};
+
 let container;
 let root;
 let rows;
@@ -93,7 +100,7 @@ function respond(method, path, data) {
   switch (path) {
     case 'schemas':
     case 'schemas/':
-      return { results: [schema] };
+      return { results: [schema, otherSchema] };
     case 'classes/Item': {
       const ids = data.where.objectId?.$in;
       const results = rows.filter(({ objectId }) => !ids || ids.includes(objectId));
@@ -101,6 +108,8 @@ function respond(method, path, data) {
         ? { results: [], count: results.length }
         : { results: results.map(row => ({ ...row })) };
     }
+    case 'classes/Other':
+      return { results: [], count: 0 };
     case 'purge/Item':
       rows = [];
       return {};
@@ -227,6 +236,7 @@ beforeEach(() => {
   window.fetch = jest.fn().mockResolvedValue({ headers: new Headers() });
   // jsdom does not implement scrolling
   window.HTMLElement.prototype.scrollIntoView = jest.fn();
+  window.scrollTo = jest.fn();
   // React warns about the legacy lifecycle methods of these components
   jest.spyOn(console, 'warn').mockImplementation(() => {});
 
@@ -570,4 +580,250 @@ describe('Info panels of the data browser', () => {
 
     await waitFor(() => expect(getPanels()).toEqual(['A: 0', 'B: 2']));
   }, 10_000);
+
+  it('show the new data after the table was reloaded while they were hidden', async () => {
+    await renderBrowser();
+
+    await click('Hide 3 Panels');
+    rows.forEach(row => (row.count = 5));
+    await click('Refresh');
+    await waitFor(() => expect(getTableCounts()).toEqual(['5', '5', '5', '5']));
+    await click('Show 3 Panels');
+
+    await waitFor(() => expect(getPanels()).toEqual(['A: 5', 'B: 5', 'C: 5']));
+  });
+
+  it('show the new data after a script reloaded the table while they were hidden', async () => {
+    window.localStorage.setItem('reloadDataTableAfterScript', 'true');
+    await renderBrowser();
+
+    await click('Hide 3 Panels');
+    await runScript(getByText('A'));
+    await waitFor(() => expect(getTableCounts()).toEqual(['1', '0', '0', '0']));
+    await click('Show 3 Panels');
+
+    await waitFor(() => expect(getPanels()).toEqual(['A: 1', 'B: 0', 'C: 0']));
+  });
+
+  it('show the new data after the table was refreshed again while it was loading', async () => {
+    await renderBrowser();
+    await click('Hide 3 Panels');
+    // Holds back the rows of the table
+    isHeldBack = (path, data) => path === 'classes/Item' && !data.count;
+    await click('Refresh');
+    await waitFor(() => expect(heldResponses).toHaveLength(1));
+    await click('Show 3 Panels');
+    await waitFor(() => expect(getPanels()).toEqual(['A: 0', 'B: 0', 'C: 0']));
+    await click('Hide 3 Panels');
+
+    rows.forEach(row => (row.count = 5));
+    await click('Refresh');
+    await waitFor(() => expect(heldResponses).toHaveLength(2));
+    heldResponses.forEach(release => release());
+    await waitFor(() => expect(getTableCounts()).toEqual(['5', '5', '5', '5']));
+    await click('Show 3 Panels');
+
+    await waitFor(() => expect(getPanels()).toEqual(['A: 5', 'B: 5', 'C: 5']));
+  });
+
+  it('show the new data when another browser tab shows them after the table was reloaded', async () => {
+    await renderBrowser();
+
+    await click('Hide 3 Panels');
+    rows.forEach(row => (row.count = 5));
+    await click('Refresh');
+    await waitFor(() => expect(getTableCounts()).toEqual(['5', '5', '5', '5']));
+    // The other tab changes the local storage, which this tab reads when it renders again
+    window.localStorage.setItem('aggregationPanelVisible', 'true');
+    checkRow(3);
+
+    await waitFor(() => expect(getPanels()).toEqual(['A: 5', 'B: 5', 'C: 5']));
+  });
+
+  it('request the data of each row once when they are shown after the table was reloaded', async () => {
+    await renderBrowser();
+    await click('Hide 3 Panels');
+    rows.forEach(row => (row.count = 5));
+    await click('Refresh');
+    await waitFor(() => expect(getTableCounts()).toEqual(['5', '5', '5', '5']));
+    const { panel } = cloudFunctions;
+    cloudFunctions.panel = jest.fn(panel);
+
+    await click('Show 3 Panels');
+    await waitFor(() => expect(getPanels()).toEqual(['A: 5', 'B: 5', 'C: 5']));
+
+    const requestedRows = cloudFunctions.panel.mock.calls.map(([{ name }]) => name);
+    expect(requestedRows).toEqual(['A', 'B', 'C']);
+  });
+
+  it('request the data of the other rows once when showing them selects the first row', async () => {
+    const infoPanel = [{ ...appConfig.infoPanel[0], classes: ['Item', 'Other'] }];
+    AJAX.get.mockResolvedValue({ apps: [{ ...appConfig, infoPanel }] });
+    window.localStorage.setItem('aggregationPanelAutoLoadFirstRow', 'true');
+    await renderBrowser();
+    await click('Hide 3 Panels');
+    // Opening another class and coming back leaves no row selected
+    await click('Other');
+    await waitFor(() => expect(getTableCounts()).toEqual([]));
+    await click('Item');
+    await waitFor(() => expect(getTableCounts()).toHaveLength(4));
+    const { panel } = cloudFunctions;
+    cloudFunctions.panel = jest.fn(panel);
+    isHeldBack = path => path === 'functions/panel';
+
+    await click('Show 3 Panels');
+    // The data of the other rows is requested with a delay
+    await new Promise(resolve => setTimeout(resolve, 500));
+
+    const requestedRows = cloudFunctions.panel.mock.calls.map(([{ name }]) => name);
+    expect(requestedRows.filter(name => name !== 'A')).toEqual(['B', 'C']);
+  });
+
+  it('load data again that was still loading when the table was reloaded while they were hidden', async () => {
+    await renderBrowser();
+    isHeldBack = (path, data) => path === 'functions/panel' && data.object.objectId === 'idC';
+    await runScript(getPanelHeader(2));
+    await waitFor(() => expect(heldResponses).toHaveLength(1));
+    isHeldBack = () => false;
+
+    await click('Hide 3 Panels');
+    rows[2].count = 5;
+    await click('Refresh');
+    await waitFor(() => expect(getTableCounts()).toEqual(['0', '0', '5', '0']));
+    await click('Show 3 Panels');
+
+    await waitFor(() => expect(getPanels()).toEqual(['A: 0', 'B: 0', 'C: 5']));
+  });
+
+  it('ignore data that was requested before the table was reloaded', async () => {
+    await renderBrowser({ panelCount: 2, row: 'C' });
+    // Holds back the first request for the data of B
+    isHeldBack = (path, data) => data?.object?.objectId === 'idB' && !heldResponses.length;
+    await click('A');
+    await waitFor(() => expect(heldResponses).toHaveLength(1));
+
+    rows[1].count = 5;
+    await click('Refresh');
+    await waitFor(() => expect(getTableCounts()).toEqual(['0', '5', '0', '0']));
+    heldResponses[0]();
+    await new Promise(resolve => setTimeout(resolve, 100));
+    await click('A');
+
+    await waitFor(() => expect(getPanels()).toEqual(['A: 0', 'B: 5']));
+  });
+
+  it('ignore data that was requested before the table was reloaded while they were hidden', async () => {
+    // Keeps the panel of A displayed when B is selected
+    window.localStorage.setItem('aggregationPanelBatchNavigate', 'false');
+    await renderBrowser({ panelCount: 2, row: 'C' });
+    // Holds back the first request for the data of A, which is sent when A is selected
+    isHeldBack = (path, data) => data?.object?.objectId === 'idA' && !heldResponses.length;
+    await click('A');
+    await waitFor(() => expect(heldResponses).toHaveLength(1));
+    await click('B');
+    await waitFor(() => expect(getPanels()).toEqual(['A: 0', 'B: 0']));
+
+    await click('Hide 2 Panels');
+    rows[0].count = 5;
+    await click('Refresh');
+    await waitFor(() => expect(getTableCounts()).toEqual(['5', '0', '0', '0']));
+    heldResponses[0]();
+    await new Promise(resolve => setTimeout(resolve, 100));
+    await click('Show 2 Panels');
+
+    await waitFor(() => expect(getPanels()).toEqual(['A: 5', 'B: 0']));
+  });
+
+  it('ignore data that arrives together with the result of a script that reloads the table', async () => {
+    window.localStorage.setItem('reloadDataTableAfterScript', 'true');
+    await renderBrowser({ panelCount: 2, row: 'C' });
+    // Holds back the script and the first request for the data of B, to release them together
+    isHeldBack = (path, data) =>
+      path === 'functions/increment' ||
+      (data?.object?.objectId === 'idB' && !heldResponses.length);
+    await click('B');
+    await waitFor(() => expect(heldResponses).toHaveLength(1));
+    await runScript(getByText('B'));
+    await waitFor(() => expect(heldResponses).toHaveLength(2));
+    heldResponses.forEach(release => release());
+
+    await waitFor(() => expect(getTableCounts()).toEqual(['0', '1', '0', '0']));
+    await click('A');
+
+    await waitFor(() => expect(getPanels()).toEqual(['A: 0', 'B: 1']));
+  });
+
+  it('ignore data that was prefetched before the table was reloaded', async () => {
+    const infoPanel = [{ ...appConfig.infoPanel[0], prefetchObjects: 1 }];
+    AJAX.get.mockResolvedValue({ apps: [{ ...appConfig, infoPanel }] });
+    await renderBrowser({ panelCount: 1 });
+    // Holds back the request that prefetches D
+    isHeldBack = (path, data) => data?.object?.objectId === 'idD' && !heldResponses.length;
+    // Selecting one row after the other starts prefetching
+    await click('B');
+    await click('C');
+    await waitFor(() => expect(heldResponses).toHaveLength(1));
+
+    rows[3].count = 5;
+    await click('Refresh');
+    await waitFor(() => expect(getTableCounts()).toEqual(['0', '0', '0', '5']));
+    heldResponses[0]();
+    await new Promise(resolve => setTimeout(resolve, 100));
+    await click('D');
+
+    await waitFor(() => expect(getPanels()).toEqual(['D: 5']));
+  });
+
+  it('stop loading if the panel function fails for one of them', async () => {
+    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
+    await renderBrowser({ panelCount: 2, row: 'C' });
+    const { panel } = cloudFunctions;
+    cloudFunctions.panel = row => {
+      if (row.name === 'B') {
+        throw new Parse.Error(Parse.Error.SCRIPT_FAILED, 'Failed.');
+      }
+      return panel(row);
+    };
+
+    await click('A');
+
+    // The panel of B also shows the text below before its data is requested
+    await waitFor(() => expect(consoleError).toHaveBeenCalled());
+    await waitFor(() => expect(getPanels()).toEqual(['A: 0', 'No object selected.']));
+  });
+
+  it('keep loading if a request fails that was sent before the table was reloaded', async () => {
+    await renderBrowser({ panelCount: 2, row: 'C' });
+    isHeldBack = (path, data) => data?.object?.objectId === 'idB';
+    await click('A');
+    await waitFor(() => expect(heldResponses).toHaveLength(1));
+
+    await click('Hide 2 Panels');
+    rows[1].count = 5;
+    await click('Refresh');
+    await waitFor(() => expect(getTableCounts()).toEqual(['0', '5', '0', '0']));
+    await click('Show 2 Panels');
+    await waitFor(() => expect(heldResponses).toHaveLength(2));
+    // Lets the first request fail
+    heldResponses[0](Promise.reject(new Error('Failed.')));
+    await new Promise(resolve => setTimeout(resolve, 100));
+
+    // The panel of B is still loading
+    expect(getPanels()).toEqual(['A: 0', '']);
+    heldResponses[1]();
+    await waitFor(() => expect(getPanels()).toEqual(['A: 0', 'B: 5']));
+  });
+
+  it('are cleared when another class is opened while they are hidden', async () => {
+    const infoPanel = [{ ...appConfig.infoPanel[0], classes: ['Item', 'Other'] }];
+    AJAX.get.mockResolvedValue({ apps: [{ ...appConfig, infoPanel }] });
+    await renderBrowser();
+
+    await click('Hide 3 Panels');
+    await click('Other');
+    await waitFor(() => expect(getTableCounts()).toEqual([]));
+    await click('Show 3 Panels');
+
+    await waitFor(() => expect(getPanels()).toEqual(['No object selected.']));
+  });
 });
