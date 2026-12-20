@@ -1,3 +1,10 @@
+## [10.0.1-alpha.15](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.14...10.0.1-alpha.15) (2026-12-20)
+
+
+### Bug Fixes
+
+* No error is shown if saving or deleting a config parameter fails ([#3575](https://github.com/parse-community/parse-dashboard/issues/3575)) ([3615273](https://github.com/parse-community/parse-dashboard/commit/36152732a72e6976ad4da51faccc7229fa94efc7))
+
 ## [10.0.1-alpha.14](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.13...10.0.1-alpha.14) (2026-12-20)
 
 
