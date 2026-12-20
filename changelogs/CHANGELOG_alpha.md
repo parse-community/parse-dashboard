@@ -1,3 +1,10 @@
+## [10.0.1-alpha.16](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.15...10.0.1-alpha.16) (2026-12-20)
+
+
+### Bug Fixes
+
+* Editing a cell in the data browser overwrites another row or loses the change ([#3576](https://github.com/parse-community/parse-dashboard/issues/3576)) ([f8f66af](https://github.com/parse-community/parse-dashboard/commit/f8f66af024b16f66725ee54b942bd7480f95a32a))
+
 ## [10.0.1-alpha.15](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.14...10.0.1-alpha.15) (2026-12-20)
 
 
