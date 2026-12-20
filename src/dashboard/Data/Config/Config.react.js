@@ -539,29 +539,30 @@ class Config extends TableView {
       }
       this.addToConfigHistory(name, transformedValue);
     } catch (error) {
-      this.context.showError?.(
-        `Failed to save parameter: ${error.message || 'Unknown error occurred'}`
-      );
+      this.showNote(`Failed to save parameter: ${error.message}`, true);
     } finally {
       this.setState({ loading: false });
     }
   }
 
-  deleteParam(name) {
-    this.props.config.dispatch(ActionTypes.DELETE, { param: name }).then(() => {
-      this.setState({ showDeleteParameterDialog: false });
-    });
+  async deleteParam(name) {
+    // Another app can be opened while the parameter is deleted
+    const { applicationId } = this.context;
+    const { serverStorage } = this;
+    try {
+      await this.props.config.dispatch(ActionTypes.DELETE, { param: name });
+    } catch (error) {
+      this.showNote(`Failed to delete parameter: ${error.message}`, true);
+      return;
+    }
+    this.setState({ showDeleteParameterDialog: false });
 
     // Delete history from server
-    if (prefersServerStorage(this.context.applicationId) && this.serverStorage) {
-      this.serverStorage.deleteConfig(
-        `config.history.parameters.${name}`,
-        this.context.applicationId
-      ).catch(() => {});
+    if (prefersServerStorage(applicationId) && serverStorage) {
+      serverStorage.deleteConfig(`config.history.parameters.${name}`, applicationId).catch(() => {});
     }
 
     // Delete history from localStorage
-    const applicationId = this.context.applicationId;
     const configHistory =
       localStorage.getItem(`${applicationId}_configHistory`) &&
       JSON.parse(localStorage.getItem(`${applicationId}_configHistory`));
