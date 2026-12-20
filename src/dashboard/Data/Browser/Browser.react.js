@@ -43,6 +43,7 @@ import * as ColumnPreferences from 'lib/ColumnPreferences';
 import { DefaultColumns, SpecialClasses } from 'lib/Constants';
 import generatePath from 'lib/generatePath';
 import prettyNumber from 'lib/prettyNumber';
+import queryByIds from 'lib/queryByIds';
 import queryFromFilters from 'lib/queryFromFilters';
 import { ActionTypes } from 'lib/stores/SchemaStore';
 import { ActionTypes as ConfigActionTypes } from 'lib/stores/ConfigStore';
@@ -1194,8 +1195,7 @@ class Browser extends DashboardView {
   async refreshObjects(objectIds) {
     const { useMasterKey } = this.state;
     const className = this.props.params.className;
-    const query = new Parse.Query(className);
-    query.containedIn('objectId', objectIds);
+    const query = queryByIds(className, objectIds);
     this.excludeFields(query, className);
     try {
       const freshObjects = await query.find({ useMasterKey });
@@ -2049,10 +2049,8 @@ class Browser extends DashboardView {
     }
     const { useMasterKey } = this.state;
     const relation = this.state.relation;
-    const query = new Parse.Query(relation.targetClassName);
     const parent = relation.parent;
-    query.containedIn('objectId', objectIds);
-    let objects = await query.find({ useMasterKey });
+    let objects = await queryByIds(relation.targetClassName, objectIds).find({ useMasterKey });
     const missedObjectsCount = objectIds.length - objects.length;
     if (missedObjectsCount) {
       const missedObjects = [];
@@ -2114,8 +2112,7 @@ class Browser extends DashboardView {
     const { useMasterKey } = this.state;
     const parentQuery = new Parse.Query(className);
     const parent = await parentQuery.get(targetObjectId, { useMasterKey });
-    const query = new Parse.Query(targetClassName || this.props.params.className);
-    query.containedIn('objectId', objectIds);
+    const query = queryByIds(targetClassName || this.props.params.className, objectIds);
     const objects = await query.find({ useMasterKey });
     parent.relation(relationName).add(objects);
     await parent.save(null, { useMasterKey });
@@ -2315,9 +2312,7 @@ class Browser extends DashboardView {
       objectIds.push(objectId);
     }
     const className = this.props.params.className;
-    const query = new Parse.Query(className);
-    query.containedIn('objectId', objectIds);
-    const objects = await query.find({ useMasterKey });
+    const objects = await queryByIds(className, objectIds).find({ useMasterKey });
     const toClone = [];
     for (const object of objects) {
       const clonedObj = object.clone();
@@ -3330,6 +3325,7 @@ class Browser extends DashboardView {
           schema={this.props.schema}
           useMasterKey={this.state.useMasterKey}
           limit={this.state.limit}
+          showNote={this.showNote}
         />
       );
     } else if (this.state.rowsToExport) {

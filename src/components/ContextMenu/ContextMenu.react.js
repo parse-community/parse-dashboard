@@ -8,6 +8,7 @@
 
 import PropTypes from 'lib/PropTypes';
 import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import styles from 'components/ContextMenu/ContextMenu.scss';
 
 const getPositionToFitVisibleScreen = (ref, offset = 0) => {
@@ -207,7 +208,8 @@ const ContextMenu = ({ x, y, items, onHide }) => {
     return result;
   };
 
-  return (
+  // The position refers to the page, and a dialog would cut off the menu
+  return createPortal(
     <div
       className={styles.menu}
       ref={menuRef}
@@ -228,7 +230,8 @@ const ContextMenu = ({ x, y, items, onHide }) => {
           />
         );
       })}
-    </div>
+    </div>,
+    document.body
   );
 };
 

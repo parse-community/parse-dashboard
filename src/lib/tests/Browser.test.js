@@ -43,6 +43,9 @@ let appCount = 0;
 // The schemas and the rows of the class Item on the server
 let schemas;
 let rows;
+let otherRows;
+// Whether the server rejects queries for the class Other
+let isRejected;
 // The config on the server, and the app whose config was changed last
 let config;
 let changedAppId;
@@ -93,8 +96,18 @@ async function request(method, path, data) {
   if (path === 'classes/Item') {
     return data.count ? { results: [], count: rows.length } : { results: rows };
   }
+  if (path === 'classes/Other') {
+    if (isRejected && !data.count) {
+      throw new Parse.Error(Parse.Error.INTERNAL_SERVER_ERROR, 'Server error.');
+    }
+    const ids = data.where.objectId?.$in;
+    const results = otherRows.filter(({ objectId }) => !ids || ids.includes(objectId));
+    return data.count
+      ? { results: [], count: results.length }
+      : { results: data.where.$relatedTo ? [] : results.slice(0, data.limit ?? 100) };
+  }
   if (route === 'classes') {
-    return { results: [], count: 0 };
+    return data.count ? { results: [], count: 0 } : { results: [] };
   }
   if (route === 'config') {
     if (method === 'PUT') {
@@ -161,6 +174,8 @@ beforeEach(() => {
     { objectId: 'idB', name: 'B', count: 2 },
   ];
   config = { params: { list: ['a'] }, masterKeyOnly: {} };
+  otherRows = [];
+  isRejected = false;
   savedRows = [];
   heldResponses = null;
   errors = [];
@@ -287,6 +302,41 @@ describe('Data browser', () => {
     await waitFor(() => getByText('Entry added to list'));
     expect(config).toEqual({ params: { list: ['a', 'A'] }, masterKeyOnly: { list: true } });
     expect(changedAppId).toBe(app.applicationId);
+  });
+
+  describe('the object picker', () => {
+    // Opens the dialog to pick objects for the column in the row with the text
+    async function openPicker(column, type) {
+      schemas.Item.fields[column] = { type, targetClass: 'Other' };
+      await renderBrowser();
+      dispatchMouseEvent(getByText('A'), 'contextmenu');
+      await click('Edit row');
+      await click(`Select ${column}`);
+      await waitFor(() => getByText(`Save ${type}`));
+    }
+
+    it('shows an error if the objects can not be loaded', async () => {
+      isRejected = true;
+
+      await openPicker('other', 'Pointer');
+
+      await waitFor(() => getByText('Server error.'));
+    });
+
+    it('adds more than 100 objects to a relation', async () => {
+      window.localStorage.setItem('browserLimit', '200');
+      otherRows = Array.from({ length: 150 }, (_, i) => ({ objectId: `other${i}` }));
+      await openPicker('others', 'Relation');
+      await waitFor(() => getByText('other149'));
+
+      const tables = document.querySelectorAll('#browser-table');
+      dispatchMouseEvent(tables[tables.length - 1].querySelector('input[type="checkbox"]'), 'click');
+      await waitFor(() => expect(document.querySelectorAll('[data-modal] .tableRow input:checked')).toHaveLength(150));
+      await click('Save Relation');
+      await waitFor(() => expect(savedRows).not.toEqual([]));
+
+      expect(savedRows[0].idA.others.objects).toHaveLength(150);
+    });
   });
 
   describe('the history of the browser', () => {

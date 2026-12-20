@@ -42,6 +42,7 @@ const Modal = ({
   continueText,
   onContinue,
   showContinue,
+  initialFocusRef,
   buttonsInCenter = React.Children.count(children) === 0,
 }) => {
   const modalRef = React.useRef(null);
@@ -75,12 +76,10 @@ const Modal = ({
     });
   }, []);
 
-  // Focus the first focusable element only when modal mounts
+  // Focus the given or the first focusable element only when modal mounts
   React.useEffect(() => {
-    const focusableElements = getFocusableElements();
-    if (focusableElements.length > 0) {
-      focusableElements[0].focus();
-    }
+    const element = initialFocusRef?.current || getFocusableElements()[0];
+    element?.focus();
   }, []);
 
   // Focus trap and keyboard handling
@@ -241,6 +240,9 @@ Modal.propTypes = {
   customFooter: PropTypes.node.describe('used to fill any custom footer use case.'),
   textModal: PropTypes.bool.describe('Used for modals that contain only text to pad the text.'),
   width: PropTypes.number.describe('custom width of modal.'),
+  initialFocusRef: PropTypes.object.describe(
+    'Ref of the element to focus when the modal opens. Defaults to the first focusable element.'
+  ),
   buttonsInCenter: PropTypes.bool.describe(
     'If true, the buttons will appear in the center of the modal, instead of to the right. By default, the buttons appear on the right unless the modal contains no children, in which case they appear in the center.'
   ),

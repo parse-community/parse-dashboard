@@ -46,7 +46,7 @@ export default class BrowserTable extends React.Component {
     } else if (this.props.newObject !== props.newObject) {
       this.setState({ offset: 0 });
       this.tableRef.current.scrollTop = 0;
-    } else if (this.props.ordering !== props.ordering) {
+    } else if (this.props.ordering !== props.ordering || this.props.skip !== props.skip) {
       this.setState({ offset: 0 });
       this.tableRef.current.scrollTop = 0;
     } else if (this.props.filters.size !== props.filters.size) {
@@ -583,6 +583,11 @@ export default class BrowserTable extends React.Component {
     const totalRightOffset = aggregationPanelWidth + graphPanelWidth;
     const rightValue = `${totalRightOffset}px`;
 
+    // The selection can contain objects that are not listed
+    const { selection } = this.props;
+    const rows = this.props.data || [];
+    const selectedRows = rows.filter(row => selection?.['*'] || selection?.[row?.id]);
+
     return (
       <div
         className={styles.browser}
@@ -593,23 +598,8 @@ export default class BrowserTable extends React.Component {
         }}
       >
         <DataBrowserHeaderBar
-          selected={
-            !!this.props.selection &&
-            !!this.props.data &&
-            this.props.data.length > 0 &&
-            (!!this.props.selection['*'] ||
-              Object.values(this.props.selection).filter(checked => checked).length ===
-                this.props.data.length)
-          }
-          indeterminate={
-            !!this.props.selection &&
-            !!this.props.data &&
-            this.props.data.length > 0 &&
-            !this.props.selection['*'] &&
-            Object.values(this.props.selection).filter(checked => checked).length > 0 &&
-            Object.values(this.props.selection).filter(checked => checked).length !==
-              this.props.data.length
-          }
+          selected={rows.length > 0 && selectedRows.length === rows.length}
+          indeterminate={selectedRows.length > 0 && selectedRows.length < rows.length}
           selectAll={checked =>
             this.props.data.forEach(({ id }) => this.props.selectRow(id, checked))
           }
