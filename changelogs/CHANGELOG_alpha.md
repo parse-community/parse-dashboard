@@ -1,3 +1,10 @@
+## [10.0.1-alpha.9](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.8...10.0.1-alpha.9) (2026-12-20)
+
+
+### Bug Fixes
+
+* Info panels request data twice, share one loading and error state, and ignore `prefetchStale` ([#3564](https://github.com/parse-community/parse-dashboard/issues/3564)) ([61baa81](https://github.com/parse-community/parse-dashboard/commit/61baa81ab6495bf507229146475222313c0469c3))
+
 ## [10.0.1-alpha.8](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.7...10.0.1-alpha.8) (2026-12-20)
 
 
