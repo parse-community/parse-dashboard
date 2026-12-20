@@ -208,7 +208,7 @@ function getTableCounts() {
   return [...container.querySelectorAll('.tableRow')].map(row => row.lastChild.textContent);
 }
 
-// Renders the data browser and selects a row
+// Renders the data browser and selects a row, or none if it is null
 async function renderBrowser({ panelCount = 3, row = 'A' } = {}) {
   window.localStorage.setItem('aggregationPanelVisible', 'true');
   window.localStorage.setItem('aggregationPanelCount', `${panelCount}`);
@@ -221,6 +221,10 @@ async function renderBrowser({ panelCount = 3, row = 'A' } = {}) {
       </CurrentApp.Provider>
     </MemoryRouter>
   );
+  if (!row) {
+    await waitFor(() => expect(getTableCounts()).toHaveLength(rows.length));
+    return;
+  }
   await click(row);
   const panels = ['A: 0', 'B: 0', 'C: 0', 'D: 0'];
   const first = panels.indexOf(`${row}: 0`);
@@ -509,6 +513,54 @@ describe('Info panels of the data browser', () => {
     await click('Remove Panel');
 
     await waitFor(() => expect(getPanels()).toEqual(['B: 0']));
+  });
+
+  it('can be added while no row is selected', async () => {
+    await renderBrowser({ panelCount: 1, row: null });
+
+    await click('Add Panel');
+
+    await waitFor(() => getByText('Hide 2 Panels'));
+    expect(getPanels()).toEqual(['No object selected.']);
+    await click('A');
+    await waitFor(() => expect(getPanels()).toEqual(['A: 0', 'B: 0']));
+  });
+
+  it('show the next row in a panel that is added while a range of cells is selected', async () => {
+    await renderBrowser({ panelCount: 2 });
+    dispatchMouseEvent(getByText('B'), 'click', { shiftKey: true });
+    await waitFor(() => expect(getPanels()).toEqual(['B: 0', 'C: 0']));
+
+    await click('Add Panel');
+
+    await waitFor(() => expect(getPanels()).toEqual(['B: 0', 'C: 0', 'D: 0']));
+  });
+
+  it('do not show rows of earlier panels when a panel is added while no row is selected', async () => {
+    await renderBrowser({ panelCount: 2 });
+    await click('Remove Panel');
+    await click('C');
+    await waitFor(() => expect(getPanels()).toEqual(['C: 0']));
+    dispatchMouseEvent(getByText('D'), 'click', { shiftKey: true });
+    await waitFor(() => expect(getPanels()).toEqual(['No object selected.']));
+
+    await click('Add Panel');
+
+    await waitFor(() => getByText('Hide 2 Panels'));
+    expect(getPanels()).toEqual(['No object selected.']);
+  });
+
+  it('stay open when a panel is removed that shows no row', async () => {
+    await renderBrowser({ panelCount: 3, row: 'C' });
+    expect(getPanels()).toEqual(['C: 0', 'D: 0']);
+
+    await click('Remove Panel');
+    await waitFor(() => getByText('Hide 2 Panels'));
+    expect(getPanels()).toEqual(['C: 0', 'D: 0']);
+
+    await click('Remove Panel');
+    await waitFor(() => getByText('Hide Panel'));
+    expect(getPanels()).toEqual(['C: 0']);
   });
 
   it('show the new data of an object after a script ran while they were hidden', async () => {

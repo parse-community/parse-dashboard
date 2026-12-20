@@ -2257,21 +2257,22 @@ export default class DataBrowser extends React.Component {
   }
 
   addPanel() {
-    const { data } = this.props;
+    const data = this.props.data || [];
     const { selectedObjectId, panelCount, panelWidth, maxWidth } = this.state;
-    const index = data?.findIndex(obj => obj.id === selectedObjectId);
-    if (index > -1) {
-      const newPanelCount = panelCount + 1;
-      const limitedWidth = Math.min((panelWidth / panelCount) * newPanelCount, maxWidth);
+    // Start with the selected row, or with the first displayed row if none is selected
+    const firstObjectId = selectedObjectId || this.getPanelObjectIds(this.state)[0];
+    const index = data.findIndex(obj => obj.id === firstObjectId);
+    const newPanelCount = panelCount + 1;
+    const limitedWidth = Math.min((panelWidth / panelCount) * newPanelCount, maxWidth);
 
-      this.setPanelState(() => ({
-        panelCount: newPanelCount,
-        displayedObjectIds: data.slice(index, index + newPanelCount).map(({ id }) => id),
-        panelWidth: limitedWidth,
-      }));
-      window.localStorage?.setItem(AGGREGATION_PANEL_COUNT, newPanelCount);
-      window.localStorage?.setItem(AGGREGATION_PANEL_WIDTH, limitedWidth);
-    }
+    this.setPanelState(() => ({
+      panelCount: newPanelCount,
+      displayedObjectIds:
+        index > -1 ? data.slice(index, index + newPanelCount).map(({ id }) => id) : [],
+      panelWidth: limitedWidth,
+    }));
+    window.localStorage?.setItem(AGGREGATION_PANEL_COUNT, newPanelCount);
+    window.localStorage?.setItem(AGGREGATION_PANEL_WIDTH, limitedWidth);
   }
 
   removePanel() {
@@ -2280,8 +2281,8 @@ export default class DataBrowser extends React.Component {
         return {};
       }
       const newPanelCount = prevState.panelCount - 1;
-      // Remove the last displayed object
-      const newDisplayedObjectIds = prevState.displayedObjectIds.slice(0, -1);
+      // Keep the displayed objects that still fit
+      const newDisplayedObjectIds = prevState.displayedObjectIds.slice(0, newPanelCount);
 
       const newWidth = (prevState.panelWidth / prevState.panelCount) * newPanelCount;
 
