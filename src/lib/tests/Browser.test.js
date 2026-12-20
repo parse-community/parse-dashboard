@@ -42,6 +42,9 @@ let appCount = 0;
 // The schemas and the rows of the class Item on the server
 let schemas;
 let rows;
+// The config on the server, and the app whose config was changed last
+let config;
+let changedAppId;
 // Callbacks that release the rows that are held back, or null to hold back none
 let heldResponses;
 // Errors that are thrown in event listeners
@@ -54,6 +57,7 @@ function handleError(event) {
 
 // Answers the requests of the Parse SDK like Parse Server does
 async function request(method, path, data) {
+  const appId = Parse.applicationId;
   // Every response arrives in a task of its own
   await new Promise(resolve => setTimeout(resolve));
   const [route, className] = path.split('/');
@@ -86,7 +90,15 @@ async function request(method, path, data) {
     return { results: [], count: 0 };
   }
   if (route === 'config') {
-    return { params: {} };
+    if (method === 'PUT') {
+      changedAppId = appId;
+      config.params.list.push(...data.params.list.objects);
+      config.masterKeyOnly.list = data.masterKeyOnly.list;
+      return { result: true };
+    }
+    // Another app is opened while the config is fetched
+    Parse.initialize('otherApp');
+    return JSON.parse(JSON.stringify(config));
   }
   throw new Error(`Unexpected request ${method} ${path}`);
 }
@@ -141,6 +153,7 @@ beforeEach(() => {
     { objectId: 'idA', name: 'A', count: 1 },
     { objectId: 'idB', name: 'B', count: 2 },
   ];
+  config = { params: { list: ['a'] }, masterKeyOnly: {} };
   heldResponses = null;
   errors = [];
   window.addEventListener('error', handleError);
@@ -243,6 +256,25 @@ describe('Data browser', () => {
     pressKey(67, { metaKey: true });
 
     expect(copy.mock.lastCall[0]).toBe('A\t1');
+  });
+
+  it('keeps the app and the master key setting of a config parameter when text of a cell is added to it', async () => {
+    await renderBrowser();
+    config.masterKeyOnly.list = true;
+
+    await click('A');
+    dispatchMouseEvent(getByText('A'), 'dblclick');
+    await waitFor(() => expect(container.querySelector('textarea')).not.toBeNull());
+    const editor = container.querySelector('textarea');
+    editor.select();
+    dispatchMouseEvent(editor, 'contextmenu', { altKey: true });
+    dispatchMouseEvent(await waitFor(() => getByText('Add to config parameter...')), 'mouseover');
+    await click('list');
+    await click('Add Unique');
+
+    await waitFor(() => getByText('Entry added to list'));
+    expect(config).toEqual({ params: { list: ['a', 'A'] }, masterKeyOnly: { list: true } });
+    expect(changedAppId).toBe(app.applicationId);
   });
 
   it.each(['Other', 'Refresh'])(

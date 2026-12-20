@@ -642,11 +642,14 @@ class Config extends TableView {
   }
 
   async addArrayEntry(param, value) {
+    // Another app can be opened while the config is fetched
+    const app = this.context;
     try {
       this.setState({ loading: true });
-      const masterKeyOnlyMap = this.props.config.data.get('masterKeyOnly');
-      const masterKeyOnly = masterKeyOnlyMap?.get(param) || false;
-      await Parse._request(
+      // The server resets the setting if it is not sent along, so send the latest one
+      const currentConfig = await this.props.config.dispatch(ActionTypes.FETCH);
+      const masterKeyOnly = currentConfig.get('masterKeyOnly')?.get(param) || false;
+      await app.apiRequest(
         'PUT',
         'config',
         {
@@ -693,6 +696,8 @@ class Config extends TableView {
   }
 
   async removeArrayEntry(param, removeConfig) {
+    // Another app can be opened while the config is fetched
+    const app = this.context;
     try {
       this.setState({ loading: true });
 
@@ -727,7 +732,7 @@ class Config extends TableView {
         objectsToRemove = [removeConfig.value];
       }
 
-      await Parse._request(
+      await app.apiRequest(
         'PUT',
         'config',
         {

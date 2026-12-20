@@ -2870,14 +2870,15 @@ class Browser extends DashboardView {
   }
 
   async handleConfirmAddToConfig(value) {
+    // Another app can be opened while the config is fetched
+    const app = this.context;
     try {
       const param = this.state.addToConfigParam;
-      const configStore = getStore('Config');
-      const configData = configStore.getData(this.context);
-      const masterKeyOnlyMap = configData?.get('masterKeyOnly');
-      const masterKeyOnly = masterKeyOnlyMap?.get(param) || false;
+      // The server resets the setting if it is not sent along, so send the latest one
+      const config = await getStore('Config').dispatch(ConfigActionTypes.FETCH, {}, app);
+      const masterKeyOnly = config.get('masterKeyOnly')?.get(param) || false;
 
-      await Parse._request(
+      await app.apiRequest(
         'PUT',
         'config',
         {
