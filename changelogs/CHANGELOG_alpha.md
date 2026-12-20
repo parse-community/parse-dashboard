@@ -1,3 +1,10 @@
+## [10.0.1-alpha.22](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.21...10.0.1-alpha.22) (2026-12-20)
+
+
+### Bug Fixes
+
+* Account settings page crashes with a TypeError; remove the parse.com leftover page ([#3583](https://github.com/parse-community/parse-dashboard/issues/3583)) ([6807dd3](https://github.com/parse-community/parse-dashboard/commit/6807dd39cfa5667c57f9e4273899ef2989872825))
+
 ## [10.0.1-alpha.21](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.20...10.0.1-alpha.21) (2026-12-20)
 
 
