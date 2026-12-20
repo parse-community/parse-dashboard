@@ -134,8 +134,8 @@ function SelectedRowsNavigationPrompt({ when }) {
   return null;
 }
 
-// The initial and max amount of rows fetched by lazy loading
-const BROWSER_LAST_LOCATION = 'browser_last_location';
+// The key of the local storage for the locations where the data browser was left, by app
+export const BROWSER_LAST_LOCATION = 'browser_last_location';
 
 @subscribeTo('Schema', 'schema')
 @withRouter
@@ -336,7 +336,7 @@ class Browser extends DashboardView {
 
   componentDidMount() {
     this._isMounted = true;
-    this.addLocation(this.props.params.appId);
+    this.addLocation(this.props);
     window.addEventListener('mouseup', this.onMouseUpRowCheckBox);
     get('/parse-dashboard-config.json').then(data => {
       this.setState({ configData: data });
@@ -410,7 +410,7 @@ class Browser extends DashboardView {
   componentWillReceiveProps(nextProps, nextContext) {
     if (nextProps.params.appId !== this.props.params.appId) {
       this.removeLocation();
-      this.addLocation(nextProps.params.appId);
+      this.addLocation(nextProps);
     }
     if (
       this.props.params.appId !== nextProps.params.appId ||
@@ -458,9 +458,9 @@ class Browser extends DashboardView {
     this.setState({ selectedCellsCount, selectedData });
   }
 
-  addLocation(appId) {
+  addLocation({ params: { appId, className }, location }) {
     if (window.localStorage) {
-      const currentSearch = this.props.location?.search;
+      const currentSearch = location?.search;
       if (currentSearch) {
         const params = new URLSearchParams(currentSearch);
         if (params.has('filters')) {
@@ -480,7 +480,8 @@ class Browser extends DashboardView {
       });
 
       window.localStorage.setItem(BROWSER_LAST_LOCATION, JSON.stringify(newLastLocations));
-      if (pathname) {
+      // A URL that names a class opens that class
+      if (pathname && !className) {
         setTimeout(
           function () {
             this.props.navigate(pathname);
