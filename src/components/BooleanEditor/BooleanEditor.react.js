@@ -24,12 +24,13 @@ export default class BooleanEditor extends React.Component {
   }
 
   componentDidMount() {
-    document.body.addEventListener('click', this.checkExternalClick);
+    // Capture the click, to commit before the click selects another cell or reloads the table
+    document.body.addEventListener('click', this.checkExternalClick, true);
     document.body.addEventListener('keypress', this.handleKey);
   }
 
   componentWillUnmount() {
-    document.body.removeEventListener('click', this.checkExternalClick);
+    document.body.removeEventListener('click', this.checkExternalClick, true);
     document.body.removeEventListener('keypress', this.handleKey);
   }
 

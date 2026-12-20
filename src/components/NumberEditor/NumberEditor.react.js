@@ -25,13 +25,14 @@ export default class NumberEditor extends React.Component {
   componentDidMount() {
     this.inputRef.current.focus();
     this.inputRef.current.setSelectionRange(0, String(this.state.value).length);
-    document.body.addEventListener('click', this.checkExternalClick);
+    // Capture the click, to commit before the click selects another cell or reloads the table
+    document.body.addEventListener('click', this.checkExternalClick, true);
     document.body.addEventListener('touchend', this.checkExternalClick);
     document.body.addEventListener('keydown', this.handleKey);
   }
 
   componentWillUnmount() {
-    document.body.removeEventListener('click', this.checkExternalClick);
+    document.body.removeEventListener('click', this.checkExternalClick, true);
     document.body.removeEventListener('touchend', this.checkExternalClick);
     document.body.removeEventListener('keydown', this.handleKey);
   }

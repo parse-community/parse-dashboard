@@ -10,6 +10,7 @@
  */
 import './polyfillTextEncoder';
 import React from 'react';
+import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import Parse from 'parse';
@@ -45,6 +46,8 @@ let rows;
 // The config on the server, and the app whose config was changed last
 let config;
 let changedAppId;
+// The changes of rows that were sent to the server
+let savedRows;
 // Callbacks that release the rows that are held back, or null to hold back none
 let heldResponses;
 // Errors that are thrown in event listeners
@@ -64,6 +67,10 @@ async function request(method, path, data) {
   // Queries for counts and for the settings of the dashboard are never held back
   if (route === 'classes' && schemas[className] && !data.count && heldResponses) {
     await new Promise(resolve => heldResponses.push(resolve));
+  }
+  if (route === 'classes' && method === 'PUT') {
+    savedRows.push({ [path.split('/')[2]]: data });
+    return { updatedAt: new Date().toISOString() };
   }
   if (route === 'functions') {
     return { result: 'Done' };
@@ -154,6 +161,7 @@ beforeEach(() => {
     { objectId: 'idB', name: 'B', count: 2 },
   ];
   config = { params: { list: ['a'] }, masterKeyOnly: {} };
+  savedRows = [];
   heldResponses = null;
   errors = [];
   window.addEventListener('error', handleError);
@@ -194,7 +202,11 @@ beforeEach(() => {
 
   container = document.createElement('div');
   document.body.appendChild(container);
+  // After a click of a user, React renders between the listeners of different elements. It can't do that after a
+  // click that is dispatched, so render before and after the listeners of React.
+  container.addEventListener('click', () => flushSync(), true);
   root = createRoot(container);
+  container.addEventListener('click', () => flushSync());
 });
 
 afterEach(() => {
@@ -275,6 +287,112 @@ describe('Data browser', () => {
     await waitFor(() => getByText('Entry added to list'));
     expect(config).toEqual({ params: { list: ['a', 'A'] }, masterKeyOnly: { list: true } });
     expect(changedAppId).toBe(app.applicationId);
+  });
+
+  describe('editing a cell', () => {
+    // Opens the editor of the cell with the text, and enters another text
+    async function edit(text, newText) {
+      await click(text);
+      dispatchMouseEvent(getByText(text), 'dblclick');
+      const editor = await waitFor(() => {
+        const element = container.querySelector('.editor textarea, .editor input');
+        expect(element).not.toBeNull();
+        return element;
+      });
+      enterText(editor, newText);
+      await waitFor(() => expect(editor.value).toBe(newText));
+    }
+
+    it.each([
+      ['another row', 'B'],
+      ['another column', '1'],
+      ['a column header', 'count'],
+      ['a menu of the toolbar', 'Security'],
+      ['the refresh button', 'Refresh'],
+      ['another class', 'Other'],
+    ])('saves the edited cell when %s is clicked', async (_, text) => {
+      await renderBrowser();
+      await edit('A', 'edited');
+
+      await click(text);
+      await waitFor(() => expect(savedRows).not.toEqual([]));
+      await waitFor(() => expect(container.querySelector('.editor')).toBeNull());
+
+      expect(savedRows).toEqual([{ idA: { name: 'edited' } }]);
+    });
+
+    it('saves a number in the edited cell when a text cell of another row is clicked', async () => {
+      await renderBrowser();
+      await edit('1', '5');
+
+      await click('B');
+      await waitFor(() => expect(savedRows).not.toEqual([]));
+
+      expect(savedRows).toEqual([{ idA: { count: 5 } }]);
+    });
+
+    it('saves the edited cell after a right-click on another row', async () => {
+      await renderBrowser();
+      await edit('A', 'edited');
+
+      dispatchMouseEvent(getByText('B'), 'contextmenu');
+      await waitFor(() => getByText('Set filter'));
+      await click('2');
+      await waitFor(() => expect(savedRows).not.toEqual([]));
+
+      expect(savedRows).toEqual([{ idA: { name: 'edited' } }]);
+    });
+
+    it('is still possible after a double click that selects a range of cells', async () => {
+      await renderBrowser();
+      await click('A');
+      // Selecting a range unselects the single cell
+      await click('2', { shiftKey: true });
+      dispatchMouseEvent(getByText('2'), 'dblclick', { shiftKey: true });
+
+      await edit('A', 'edited');
+      await click('B');
+      await waitFor(() => expect(savedRows).not.toEqual([]));
+
+      expect(savedRows).toEqual([{ idA: { name: 'edited' } }]);
+    });
+
+    it('opens the ACL of a row from the dialog to edit the row', async () => {
+      schemas.Item.fields.ACL = { type: 'ACL' };
+      await renderBrowser();
+
+      dispatchMouseEvent(getByText('B'), 'contextmenu');
+      await click('Edit row');
+      await click('Edit ACL');
+
+      await waitFor(() => getByText('Save ACL'));
+    });
+
+    it('keeps the text in a new row when an existing row is clicked', async () => {
+      await renderBrowser();
+      await click('Edit');
+      await click('Add a row');
+      const cell = await waitFor(() => {
+        const tableRows = container.querySelectorAll('.tableRow');
+        expect(tableRows).toHaveLength(3);
+        return tableRows[0].querySelectorAll('.cell')[1];
+      });
+      dispatchMouseEvent(cell, 'click');
+      dispatchMouseEvent(cell, 'dblclick');
+      const editor = await waitFor(() => {
+        expect(container.querySelector('.editor textarea')).not.toBeNull();
+        return container.querySelector('.editor textarea');
+      });
+      enterText(editor, 'new');
+      await waitFor(() => expect(editor.value).toBe('new'));
+
+      await click('B');
+      await waitFor(() => expect(container.querySelector('.editor')).toBeNull());
+
+      expect(savedRows).toEqual([]);
+      expect(container.querySelectorAll('.tableRow')[0].textContent).toContain('new');
+      expect(getByText('B')).toBeDefined();
+    });
   });
 
   it.each(['Other', 'Refresh'])(
