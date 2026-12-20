@@ -194,8 +194,6 @@ export default class BrowserTable extends React.Component {
                     setCopyableValue={this.props.setCopyableValue}
                     selectedObjectId={this.props.selectedObjectId}
                     setSelectedObjectId={this.props.setSelectedObjectId}
-                    callCloudFunction={this.props.callCloudFunction}
-                    isPanelVisible={this.props.isPanelVisible}
                     setContextMenu={this.props.setContextMenu}
                     stickyLefts={stickyLefts}
                     freezeIndex={this.props.freezeIndex}
@@ -214,7 +212,6 @@ export default class BrowserTable extends React.Component {
                     onMouseOverRowCheckBox={this.props.onMouseOverRowCheckBox}
                     onMouseOverRow={this.props.onMouseOverRow}
                     setShowAggregatedData={this.props.setShowAggregatedData}
-                    setErrorAggregatedData={this.props.setErrorAggregatedData}
                     firstSelectedCell={this.props.firstSelectedCell}
                     arrayConfigParams={this.props.arrayConfigParams}
                     onAddToArrayConfig={this.props.onAddToArrayConfig}
@@ -286,8 +283,6 @@ export default class BrowserTable extends React.Component {
               setCopyableValue={this.props.setCopyableValue}
               selectedObjectId={this.props.selectedObjectId}
               setSelectedObjectId={this.props.setSelectedObjectId}
-              callCloudFunction={this.props.callCloudFunction}
-              isPanelVisible={this.props.isPanelVisible}
               setContextMenu={this.props.setContextMenu}
               stickyLefts={stickyLefts}
               freezeIndex={this.props.freezeIndex}
@@ -303,7 +298,6 @@ export default class BrowserTable extends React.Component {
               onMouseOverRowCheckBox={this.props.onMouseOverRowCheckBox}
               onMouseOverRow={this.props.onMouseOverRow}
               setShowAggregatedData={this.props.setShowAggregatedData}
-              setErrorAggregatedData={this.props.setErrorAggregatedData}
               firstSelectedCell={this.props.firstSelectedCell}
               arrayConfigParams={this.props.arrayConfigParams}
               onAddToArrayConfig={this.props.onAddToArrayConfig}
@@ -369,7 +363,6 @@ export default class BrowserTable extends React.Component {
             onPointerClick={this.props.onPointerClick}
             onPointerCmdClick={this.props.onPointerCmdClick}
             onFilterChange={this.props.onFilterChange}
-            callCloudFunction={this.props.callCloudFunction}
             order={this.props.order}
             readOnlyFields={READ_ONLY}
             row={i}
@@ -386,7 +379,6 @@ export default class BrowserTable extends React.Component {
             setCopyableValue={this.props.setCopyableValue}
             selectedObjectId={this.props.selectedObjectId}
             setSelectedObjectId={this.props.setSelectedObjectId}
-            isPanelVisible={this.props.isPanelVisible}
             setContextMenu={this.props.setContextMenu}
             stickyLefts={stickyLefts}
             freezeIndex={this.props.freezeIndex}
@@ -404,7 +396,6 @@ export default class BrowserTable extends React.Component {
             onMouseOverRowCheckBox={this.props.onMouseOverRowCheckBox}
             onMouseOverRow={this.props.onMouseOverRow}
             setShowAggregatedData={this.props.setShowAggregatedData}
-            setErrorAggregatedData={this.props.setErrorAggregatedData}
             firstSelectedCell={this.props.firstSelectedCell}
             arrayConfigParams={this.props.arrayConfigParams}
             onAddToArrayConfig={this.props.onAddToArrayConfig}

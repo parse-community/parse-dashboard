@@ -33,8 +33,6 @@ const defaultProps = {
   setCopyableValue: () => {},
   selectedObjectId: undefined,
   setSelectedObjectId: () => {},
-  callCloudFunction: () => {},
-  isPanelVisible: false,
   setCurrent: () => {},
   setEditing: () => {},
   setRelation: () => {},

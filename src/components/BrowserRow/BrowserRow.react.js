@@ -41,8 +41,6 @@ export default class BrowserRow extends Component {
       setCopyableValue,
       selectedObjectId,
       setSelectedObjectId,
-      callCloudFunction,
-      isPanelVisible,
       setCurrent,
       setEditing,
       setRelation,
@@ -187,8 +185,6 @@ export default class BrowserRow extends Component {
               setCopyableValue={setCopyableValue}
               selectedObjectId={selectedObjectId}
               setSelectedObjectId={setSelectedObjectId}
-              isPanelVisible={isPanelVisible}
-              callCloudFunction={callCloudFunction}
               setContextMenu={setContextMenu}
               onEditSelectedRow={onEditSelectedRow}
               showNote={this.props.showNote}
@@ -200,7 +196,6 @@ export default class BrowserRow extends Component {
               handleCellClick={this.props.handleCellClick}
               selectedCells={this.props.selectedCells}
               setShowAggregatedData={this.props.setShowAggregatedData}
-              setErrorAggregatedData={this.props.setErrorAggregatedData}
               firstSelectedCell={this.props.firstSelectedCell}
               arrayConfigParams={this.props.arrayConfigParams}
               onAddToArrayConfig={this.props.onAddToArrayConfig}
