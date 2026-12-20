@@ -208,7 +208,7 @@ function getTableCounts() {
   return [...container.querySelectorAll('.tableRow')].map(row => row.lastChild.textContent);
 }
 
-// Renders the data browser and selects a row
+// Renders the data browser, optionally selecting a row
 async function renderBrowser({ panelCount = 3, row = 'A' } = {}) {
   window.localStorage.setItem('aggregationPanelVisible', 'true');
   window.localStorage.setItem('aggregationPanelCount', `${panelCount}`);
@@ -221,6 +221,10 @@ async function renderBrowser({ panelCount = 3, row = 'A' } = {}) {
       </CurrentApp.Provider>
     </MemoryRouter>
   );
+  if (!row) {
+    await waitFor(() => expect(getPanels()).toEqual(['No object selected.']));
+    return;
+  }
   await click(row);
   const panels = ['A: 0', 'B: 0', 'C: 0', 'D: 0'];
   const first = panels.indexOf(`${row}: 0`);
@@ -453,6 +457,15 @@ describe('Info panels of the data browser', () => {
     await new Promise(resolve => setTimeout(resolve, 100));
 
     expect(getPanels()).toEqual(['C: 0']);
+  });
+
+  it('disable Add Panel while no row is selected', async () => {
+    await renderBrowser({ panelCount: 2, row: null });
+
+    const addPanelButton = getByText('Add Panel').closest('button');
+    expect(addPanelButton.disabled).toBe(true);
+    await click('Add Panel');
+    expect(getPanels()).toEqual(['No object selected.']);
   });
 
   it('ignore malformed data of an object that is not selected anymore after a panel was removed', async () => {

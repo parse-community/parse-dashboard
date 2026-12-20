@@ -53,7 +53,7 @@ const Toolbar = props => {
                     Remove Panel
                 </button>
               )}
-              <button onClick={props.addPanel} className={styles.btn}>
+              <button onClick={props.addPanel} className={styles.btn} disabled={!props.canAddPanel}>
                 <Icon width={18} height={18} fill="#797592" name="plus-outline" />
                   Add Panel
               </button>

@@ -2755,6 +2755,10 @@ export default class DataBrowser extends React.Component {
           togglePanel={this.togglePanelVisibility}
           isPanelVisible={this.state.isPanelVisible}
           addPanel={this.addPanel}
+          canAddPanel={
+            this.state.selectedObjectId !== undefined &&
+            (this.props.data?.some(obj => obj.id === this.state.selectedObjectId) ?? false)
+          }
           removePanel={this.removePanel}
           panelCount={this.state.panelCount}
           appId={this.props.app.applicationId}

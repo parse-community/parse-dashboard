@@ -83,6 +83,7 @@ const BrowserToolbar = ({
   togglePanel,
   isPanelVisible,
   addPanel,
+  canAddPanel,
   removePanel,
   panelCount,
   classwiseCloudFunctions,
@@ -304,6 +305,7 @@ const BrowserToolbar = ({
       togglePanel={togglePanel}
       isPanelVisible={isPanelVisible}
       addPanel={addPanel}
+      canAddPanel={canAddPanel}
       removePanel={removePanel}
       panelCount={panelCount}
       classwiseCloudFunctions={classwiseCloudFunctions}
