@@ -36,6 +36,7 @@ export default class ObjectPickerDialog extends React.Component {
       disableDataBrowserKeyControls: false,
     };
 
+    this.idFieldRef = React.createRef();
     this.disableDataBrowserKeyControls = this.disableDataBrowserKeyControls.bind(this);
     this.updateFilters = this.updateFilters.bind(this);
     this.refresh = this.refresh.bind(this);
@@ -229,10 +230,12 @@ export default class ObjectPickerDialog extends React.Component {
         title={`Select ${column.name}`}
         subtitle={`${column.type} <${column.targetClass}>`}
         width={'80vw'}
+        initialFocusRef={column.type === 'Pointer' ? this.idFieldRef : undefined}
         customFooter={
           <div style={{ textAlign: 'right' }} className={stylesFooter.footer}>
             <div className={stylesBrowser.selectionInputWrapper}>
               <TextInput
+                ref={this.idFieldRef}
                 monospace={true}
                 height="30px"
                 placeholder={

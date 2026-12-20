@@ -308,6 +308,12 @@ describe('ObjectPickerDialog', () => {
     expect(onConfirm).toHaveBeenCalledWith(['idA'], undefined);
   });
 
+  it('focuses the field for the ID of a pointer, so that an ID can be pasted', async () => {
+    await renderPicker();
+
+    expect(document.activeElement).toBe(getIdField());
+  });
+
   it('keeps a pointer with an ID of any length if the field for the ID is left', async () => {
     await renderPicker({ pointerId: 'idA' });
 
