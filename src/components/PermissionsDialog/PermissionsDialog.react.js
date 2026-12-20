@@ -512,7 +512,7 @@ export default class PermissionsDialog extends React.Component {
       // hide suggestions to avoid ugly footer overlap
       this.refEntry.current.setHidden(hidden);
       // also show indicator when input is not visible
-      // this.refScrollHint.current.toggleActive(hidden);
+      this.refScrollIndicator.current.toggle(hidden);
     };
 
     this.observer = new IntersectionObserver(callback, {
