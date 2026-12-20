@@ -1,3 +1,10 @@
+## [10.0.1-alpha.13](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.12...10.0.1-alpha.13) (2026-12-20)
+
+
+### Bug Fixes
+
+* Dashboard goes blank when rows are refreshed after a script while the table loads ([#3571](https://github.com/parse-community/parse-dashboard/issues/3571)) ([ecc73d0](https://github.com/parse-community/parse-dashboard/commit/ecc73d0df0605aa314d760e0f94276906fa912df))
+
 ## [10.0.1-alpha.12](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.11...10.0.1-alpha.12) (2026-12-20)
 
 
