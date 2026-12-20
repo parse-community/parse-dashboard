@@ -2,6 +2,8 @@
 
 .menu {
 	position: absolute;
+	// Keep above dialogs (src/components/Popover/Popover.scss).
+	z-index: 101;
 	font-size: 14px;
 
 	ul {
@@ -43,8 +45,6 @@
 
 	.category {
 		position: absolute;
-		// Keep above the toolbar (src/components/Toolbar/Toolbar.scss).
-		z-index: 6;
 
 		.item {
 			width: 100%;
