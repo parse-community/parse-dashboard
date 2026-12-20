@@ -1,3 +1,10 @@
+## [10.0.1-alpha.21](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.20...10.0.1-alpha.21) (2026-12-20)
+
+
+### Bug Fixes
+
+* Deleted protected fields are hidden, CLP dialog has no scroll hint, and Protected Fields dialog doesn't link to its docs ([#3582](https://github.com/parse-community/parse-dashboard/issues/3582)) ([2b6f2da](https://github.com/parse-community/parse-dashboard/commit/2b6f2da813a060e26cbb62256c297f2daa234acb))
+
 ## [10.0.1-alpha.20](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.19...10.0.1-alpha.20) (2026-12-20)
 
 
