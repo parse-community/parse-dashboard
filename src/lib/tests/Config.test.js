@@ -31,6 +31,8 @@ let masterKeyOnly;
 let changedAppId;
 // Called while the config is fetched
 let onFetch;
+// Whether the server rejects changes of the config
+let isRejected;
 
 // Answers the requests of the Parse SDK like Parse Server does
 async function request(method, path, data) {
@@ -43,9 +45,14 @@ async function request(method, path, data) {
     onFetch();
     return JSON.parse(JSON.stringify({ params, masterKeyOnly }));
   }
+  if (isRejected) {
+    throw new Parse.Error(Parse.Error.INTERNAL_SERVER_ERROR, 'Server error.');
+  }
   changedAppId = appId;
   Object.entries(data.params).forEach(([name, value]) => {
-    if (value.__op === 'AddUnique') {
+    if (value.__op === 'Delete') {
+      delete params[name];
+    } else if (value.__op === 'AddUnique') {
       params[name] = [...params[name], ...value.objects];
     } else if (value.__op === 'Remove') {
       params[name] = params[name].filter(entry => !value.objects.some(object => equal(object, entry)));
@@ -99,6 +106,7 @@ beforeEach(() => {
   masterKeyOnly = {};
   changedAppId = undefined;
   onFetch = () => {};
+  isRejected = false;
   // The config of an app is kept between tests, so that every test needs its own app
   app = new ParseApp({
     appName: 'App',
@@ -174,6 +182,43 @@ describe('Config', () => {
     dispatchMouseEvent([...document.querySelectorAll('[data-modal] .switch')].pop(), 'click');
     await click('Save');
     await waitFor(() => expect(params.text).toBe('edited'));
+  });
+
+  it('shows an error and keeps the dialog open if a parameter can not be saved', async () => {
+    await renderConfig();
+    await click('text');
+    // The dialog is loaded once the saved value can be edited
+    await new Promise(resolve => setTimeout(resolve, 100));
+    isRejected = true;
+
+    await enterInto('textarea', 'edited');
+    await click('Save');
+
+    await waitFor(() => getByText('Failed to save parameter: Server error.'));
+    expect(getField('textarea').value).toBe('edited');
+  });
+
+  it.each([
+    [false, 'closes the dialog and deletes the history'],
+    [true, 'shows an error and keeps the dialog and the history'],
+  ])('if deleting a parameter is rejected = %s, %s', async rejected => {
+    const historyKey = `${app.applicationId}_configHistory`;
+    window.localStorage.setItem(historyKey, JSON.stringify({ text: [{ value: 'old' }] }));
+    await renderConfig();
+    isRejected = rejected;
+
+    dispatchMouseEvent([...getByText('text').closest('tr').querySelectorAll('a')].pop(), 'click');
+    await enterInto('input', 'text');
+    await click('Delete');
+
+    if (rejected) {
+      await waitFor(() => getByText('Failed to delete parameter: Server error.'));
+      expect(getField('input').value).toBe('text');
+    } else {
+      await waitFor(() => expect(document.querySelector('[data-modal]')).toBeNull());
+    }
+    expect('text' in params).toBe(rejected);
+    expect(window.localStorage.getItem(historyKey) !== null).toBe(rejected);
   });
 
   it('adds the new array to the history when an entry is added', async () => {
