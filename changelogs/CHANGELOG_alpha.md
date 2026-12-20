@@ -1,3 +1,10 @@
+## [10.0.1-alpha.8](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.7...10.0.1-alpha.8) (2026-12-20)
+
+
+### Bug Fixes
+
+* Info panels show outdated data after the data table is reloaded ([#3563](https://github.com/parse-community/parse-dashboard/issues/3563)) ([fb0a235](https://github.com/parse-community/parse-dashboard/commit/fb0a235f7be2747e0f5b72efbdd9e9da8ffdc67e))
+
 ## [10.0.1-alpha.7](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.6...10.0.1-alpha.7) (2026-12-19)
 
 
