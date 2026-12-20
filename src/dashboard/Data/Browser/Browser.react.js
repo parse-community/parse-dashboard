@@ -3109,6 +3109,9 @@ class Browser extends DashboardView {
             <BrowserFooter
               skip={this.state.skip}
               setSkip={skip => {
+                if (skip === this.state.skip) {
+                  return; // Going back would lead to the same page
+                }
                 this.setState({ skip }, () => {
                   this.updateURL(skip, null);
                 });

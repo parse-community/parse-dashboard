@@ -25,8 +25,8 @@ class BrowserFooter extends React.Component {
       return;
     }
     const newLimit = parseInt(event.target.value, 10);
+    // This also goes to the first page
     this.props.setLimit(newLimit);
-    this.props.setSkip(0);
     this.setState({ pageInput: '1' });
   };
 
