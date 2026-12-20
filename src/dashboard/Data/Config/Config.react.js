@@ -86,12 +86,13 @@ class Config extends TableView {
     this.loadData();
   }
 
+  // Loads the config, and returns it because the props are not updated until the next render
   async loadData() {
     this.setState({ loading: true });
     try {
-      await this.props.config.dispatch(ActionTypes.FETCH);
-      this.cacheData = new Map(this.props.config.data);
+      const config = await this.props.config.dispatch(ActionTypes.FETCH);
       await this.loadCloudConfigSettings();
+      return config;
     } finally {
       this.setState({ loading: false });
     }
@@ -360,16 +361,15 @@ class Config extends TableView {
       });
 
       // Fetch config data and history in parallel
-      const [, history] = await Promise.all([
+      const [config, history] = await Promise.all([
         this.loadData(),
         this.loadConfigHistory(data.param),
       ]);
 
       // Get latest param values
-      const fetchedParams = this.props.config.data.get('params');
-      const fetchedValue = fetchedParams.get(this.state.modalParam);
+      const fetchedValue = config.get('params').get(this.state.modalParam);
       const fetchedMasterKeyOnly =
-        this.props.config.data.get('masterKeyOnly')?.get(this.state.modalParam) || false;
+        config.get('masterKeyOnly')?.get(this.state.modalParam) || false;
 
       // Parse fetched data
       const { modalValue: fetchedModalValue } = this.parseValueForModal(fetchedValue);
@@ -493,9 +493,8 @@ class Config extends TableView {
 
       const fetchedParams = this.props.config.data.get('params');
       const currentValue = fetchedParams.get(name);
-      await this.props.config.dispatch(ActionTypes.FETCH);
-      const fetchedParamsAfter = this.props.config.data.get('params');
-      const currentValueAfter = fetchedParamsAfter.get(name);
+      const fetchedConfig = await this.props.config.dispatch(ActionTypes.FETCH);
+      const currentValueAfter = fetchedConfig.get('params').get(name);
       const valuesAreEqual = equal(currentValue, currentValueAfter);
 
       if (!valuesAreEqual) {
@@ -527,15 +526,6 @@ class Config extends TableView {
         value: value,
         masterKeyOnly: masterKeyOnly,
       });
-
-      // Update the cached data after successful save
-      const params = this.cacheData.get('params');
-      params.set(name, value);
-      if (masterKeyOnly) {
-        const masterKeyOnlyParams = this.cacheData.get('masterKeyOnly') || new Map();
-        masterKeyOnlyParams.set(name, masterKeyOnly);
-        this.cacheData.set('masterKeyOnly', masterKeyOnlyParams);
-      }
 
       this.setState({ modalOpen: false, modalConflict: false });
 
@@ -667,10 +657,10 @@ class Config extends TableView {
         },
         { useMasterKey: true }
       );
-      await this.props.config.dispatch(ActionTypes.FETCH);
+      const config = await this.props.config.dispatch(ActionTypes.FETCH);
 
       // Update config history
-      this.addToConfigHistory(param, this.props.config.data.get('params').get(param));
+      this.addToConfigHistory(param, config.get('params').get(param));
 
       this.showNote(`Entry added to ${param}`);
     } catch (e) {
@@ -707,9 +697,9 @@ class Config extends TableView {
       this.setState({ loading: true });
 
       // Fetch latest config data to ensure we have the current array value
-      await this.props.config.dispatch(ActionTypes.FETCH);
+      const config = await this.props.config.dispatch(ActionTypes.FETCH);
 
-      const masterKeyOnlyMap = this.props.config.data.get('masterKeyOnly');
+      const masterKeyOnlyMap = config.get('masterKeyOnly');
       const masterKeyOnly = masterKeyOnlyMap?.get(param) || false;
 
       let objectsToRemove;
@@ -717,8 +707,7 @@ class Config extends TableView {
       if (removeConfig.filterByKey) {
         // Filter mode: find all objects where keyPath matches the value
         const { keyPath, value } = removeConfig;
-        const params = this.props.config.data.get('params');
-        const currentArray = params?.get(param) || [];
+        const currentArray = config.get('params')?.get(param) || [];
 
         objectsToRemove = currentArray.filter(item => {
           if (item === null || typeof item !== 'object' || Array.isArray(item)) {
@@ -749,10 +738,10 @@ class Config extends TableView {
         },
         { useMasterKey: true }
       );
-      await this.props.config.dispatch(ActionTypes.FETCH);
+      const updatedConfig = await this.props.config.dispatch(ActionTypes.FETCH);
 
       // Update config history
-      this.addToConfigHistory(param, this.props.config.data.get('params').get(param));
+      this.addToConfigHistory(param, updatedConfig.get('params').get(param));
 
       const removedCount = objectsToRemove.length;
       const message = removedCount === 1

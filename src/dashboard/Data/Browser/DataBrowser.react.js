@@ -921,6 +921,7 @@ export default class DataBrowser extends React.Component {
           this.props.showNote('Value copied to clipboard', false);
         }
         e.preventDefault();
+        return;
       }
     }
     if (
