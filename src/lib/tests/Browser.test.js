@@ -42,7 +42,7 @@ let appCount = 0;
 // The schemas and the rows of the class Item on the server
 let schemas;
 let rows;
-// Callbacks that release the responses that are held back, or null to hold back none
+// Callbacks that release the rows that are held back, or null to hold back none
 let heldResponses;
 // Errors that are thrown in event listeners
 let errors;
@@ -57,7 +57,8 @@ async function request(method, path, data) {
   // Every response arrives in a task of its own
   await new Promise(resolve => setTimeout(resolve));
   const [route, className] = path.split('/');
-  if (route === 'classes' && heldResponses) {
+  // Queries for counts and for the settings of the dashboard are never held back
+  if (route === 'classes' && schemas[className] && !data.count && heldResponses) {
     await new Promise(resolve => heldResponses.push(resolve));
   }
   if (route === 'functions') {
@@ -109,7 +110,7 @@ async function renderBrowser() {
     </MemoryRouter>
   );
   await waitFor(() => getByText('A'));
-  // The permissions are shown once the class counts are loaded
+  // The count and the permissions are loaded after the rows
   await waitFor(() => getByText('2 objects • Public Read and Write enabled'));
 }
 
