@@ -398,6 +398,32 @@ describe('ObjectPickerDialog', () => {
     expect(getListedObjects()).toEqual(['C true']);
   });
 
+  it('removes an object that was deselected before it is known to be in a large relation', async () => {
+    related = ['A', 'C'];
+    await renderRelationPicker({ limit: 1 });
+    const { request: send } = Parse.CoreManager.getRESTController();
+    let respond;
+    send.mockImplementation(async (method, path, data) => {
+      if (data?.where?.$relatedTo?.object && data.where.objectId?.$in.includes('idC')) {
+        await new Promise(resolve => (respond = resolve));
+      }
+      return request(method, path, data);
+    });
+
+    await editIds('idA, idC');
+    await dispatchMouseEvent(getByText('⮕'), 'click');
+    await dispatchMouseEvent(getByText('⮕'), 'click');
+    // The button in the list of selected objects
+    await dispatchMouseEvent(getByText('idC'), 'click');
+    await act(async () => respond());
+    expect(getListedObjects()).toEqual(['C false']);
+    await dispatchMouseEvent(getByText('Save Relation'), 'click');
+
+    const [[added, removed]] = onConfirm.mock.calls;
+    expect(added).toEqual([]);
+    expect(removed.map(({ id }) => id)).toEqual(['idC']);
+  });
+
   it('shows an error and keeps the list if the relation can not be loaded', async () => {
     const showNote = jest.fn();
     const { request: send } = Parse.CoreManager.getRESTController();

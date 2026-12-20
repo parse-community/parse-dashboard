@@ -37,6 +37,8 @@ export default class ObjectPickerDialog extends React.Component {
     };
 
     this.idFieldRef = React.createRef();
+    // The IDs that the user selected or deselected
+    this.changedIds = new Set();
     this.disableDataBrowserKeyControls = this.disableDataBrowserKeyControls.bind(this);
     this.updateFilters = this.updateFilters.bind(this);
     this.refresh = this.refresh.bind(this);
@@ -133,7 +135,12 @@ export default class ObjectPickerDialog extends React.Component {
       if (!added.length) {
         return null;
       }
-      const newSelection = { ...selection, ...Object.fromEntries(added.map(({ id }) => [id, true])) };
+      const newSelection = { ...selection };
+      added.forEach(({ id }) => {
+        if (!this.changedIds.has(id)) {
+          newSelection[id] = true;
+        }
+      });
       return {
         initialRelationData: [...initialRelationData, ...added],
         selection: newSelection,
@@ -156,6 +163,7 @@ export default class ObjectPickerDialog extends React.Component {
   }
 
   selectRow(id, checked) {
+    this.changedIds.add(id);
     const { column } = this.props;
     this.setState(({ selection, selectionInput }) => {
       if (checked) {
@@ -177,6 +185,9 @@ export default class ObjectPickerDialog extends React.Component {
     if (this.props.column.type === 'Pointer') {
       ids = ids.slice(0, 1);
     }
+    [...Object.keys(this.state.selection), ...ids]
+      .filter(id => !this.state.selection[id] || !ids.includes(id))
+      .forEach(id => this.changedIds.add(id));
     this.setState({
       selection: Object.fromEntries(ids.map(id => [id, true])),
       selectionInput: ids.join(', '),
