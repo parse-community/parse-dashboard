@@ -1,3 +1,10 @@
+## [10.0.1-alpha.11](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.10...10.0.1-alpha.11) (2026-12-20)
+
+
+### Bug Fixes
+
+* Adding an info panel does nothing while no row is selected, and removing one can hide one too many ([#3569](https://github.com/parse-community/parse-dashboard/issues/3569)) ([5499dd8](https://github.com/parse-community/parse-dashboard/commit/5499dd80dd419612de6d48fa50ce53add9442701))
+
 ## [10.0.1-alpha.10](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.9...10.0.1-alpha.10) (2026-12-20)
 
 
