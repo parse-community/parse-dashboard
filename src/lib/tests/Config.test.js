@@ -27,16 +27,23 @@ let appCount = 0;
 // The config on the server
 let params;
 let masterKeyOnly;
+// The app whose config was changed last
+let changedAppId;
+// Called while the config is fetched
+let onFetch;
 
 // Answers the requests of the Parse SDK like Parse Server does
 async function request(method, path, data) {
+  const appId = Parse.applicationId;
   await new Promise(resolve => setTimeout(resolve));
   if (path !== 'config') {
     throw new Error(`Unexpected request ${method} ${path}`);
   }
   if (method === 'GET') {
+    onFetch();
     return JSON.parse(JSON.stringify({ params, masterKeyOnly }));
   }
+  changedAppId = appId;
   Object.entries(data.params).forEach(([name, value]) => {
     if (value.__op === 'AddUnique') {
       params[name] = [...params[name], ...value.objects];
@@ -90,6 +97,8 @@ function getLastHistoryValue(name) {
 beforeEach(() => {
   params = { text: 'old' };
   masterKeyOnly = {};
+  changedAppId = undefined;
+  onFetch = () => {};
   // The config of an app is kept between tests, so that every test needs its own app
   app = new ParseApp({
     appName: 'App',
@@ -218,6 +227,22 @@ describe('Config', () => {
 
     await waitFor(() => getByText('Entry removed from list'));
     expect(masterKeyOnly.list).toBe(true);
+  });
+
+  it.each([
+    ['add', 'Add Unique', 'Entry added to list'],
+    ['remove', 'Remove', 'Entry removed from list'],
+  ])('changes the config of its own app if another app is opened meanwhile (%s)', async (icon, button, note) => {
+    params = { list: ['a', 'b'] };
+    await renderConfig();
+    onFetch = () => Parse.initialize('otherApp');
+
+    await openDialog('list', icon);
+    await enterInto('input', '"b"');
+    await click(button);
+
+    await waitFor(() => getByText(note));
+    expect(changedAppId).toBe(app.applicationId);
   });
 
   it('removes entries by key from an array that was changed elsewhere', async () => {
