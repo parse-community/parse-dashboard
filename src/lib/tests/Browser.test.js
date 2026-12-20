@@ -42,6 +42,8 @@ let appCount = 0;
 // The schemas and the rows of the class Item on the server
 let schemas;
 let rows;
+// The config on the server
+let config;
 // Callbacks that release the rows that are held back, or null to hold back none
 let heldResponses;
 // Errors that are thrown in event listeners
@@ -86,7 +88,12 @@ async function request(method, path, data) {
     return { results: [], count: 0 };
   }
   if (route === 'config') {
-    return { params: {} };
+    if (method === 'PUT') {
+      config.params.list.push(...data.params.list.objects);
+      config.masterKeyOnly.list = data.masterKeyOnly.list;
+      return { result: true };
+    }
+    return JSON.parse(JSON.stringify(config));
   }
   throw new Error(`Unexpected request ${method} ${path}`);
 }
@@ -141,6 +148,7 @@ beforeEach(() => {
     { objectId: 'idA', name: 'A', count: 1 },
     { objectId: 'idB', name: 'B', count: 2 },
   ];
+  config = { params: { list: ['a'] }, masterKeyOnly: {} };
   heldResponses = null;
   errors = [];
   window.addEventListener('error', handleError);
@@ -243,6 +251,24 @@ describe('Data browser', () => {
     pressKey(67, { metaKey: true });
 
     expect(copy.mock.lastCall[0]).toBe('A\t1');
+  });
+
+  it('keeps the master key setting of a config parameter when text of a cell is added to it', async () => {
+    await renderBrowser();
+    config.masterKeyOnly.list = true;
+
+    await click('A');
+    dispatchMouseEvent(getByText('A'), 'dblclick');
+    await waitFor(() => expect(container.querySelector('textarea')).not.toBeNull());
+    const editor = container.querySelector('textarea');
+    editor.select();
+    dispatchMouseEvent(editor, 'contextmenu', { altKey: true });
+    dispatchMouseEvent(await waitFor(() => getByText('Add to config parameter...')), 'mouseover');
+    await click('list');
+    await click('Add Unique');
+
+    await waitFor(() => getByText('Entry added to list'));
+    expect(config).toEqual({ params: { list: ['a', 'A'] }, masterKeyOnly: { list: true } });
   });
 
   it.each(['Other', 'Refresh'])(

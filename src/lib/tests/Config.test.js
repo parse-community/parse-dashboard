@@ -193,6 +193,20 @@ describe('Config', () => {
     expect(getLastHistoryValue('list')).toEqual(['a']);
   });
 
+  it('keeps the master key setting that was changed elsewhere when an entry is added', async () => {
+    params = { list: ['a'] };
+    await renderConfig();
+    masterKeyOnly.list = true;
+
+    await openDialog('list', 'add');
+    await enterInto('input', '"b"');
+    await click('Add Unique');
+
+    await waitFor(() => getByText('Entry added to list'));
+    expect(params.list).toEqual(['a', 'b']);
+    expect(masterKeyOnly.list).toBe(true);
+  });
+
   it('keeps the master key setting that was changed elsewhere when an entry is removed', async () => {
     params = { list: ['a', 'b'] };
     await renderConfig();

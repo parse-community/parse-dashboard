@@ -644,8 +644,9 @@ class Config extends TableView {
   async addArrayEntry(param, value) {
     try {
       this.setState({ loading: true });
-      const masterKeyOnlyMap = this.props.config.data.get('masterKeyOnly');
-      const masterKeyOnly = masterKeyOnlyMap?.get(param) || false;
+      // The server resets the setting if it is not sent along, so send the latest one
+      const currentConfig = await this.props.config.dispatch(ActionTypes.FETCH);
+      const masterKeyOnly = currentConfig.get('masterKeyOnly')?.get(param) || false;
       await Parse._request(
         'PUT',
         'config',
