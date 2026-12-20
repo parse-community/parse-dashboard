@@ -151,6 +151,7 @@ export default class DataBrowser extends React.Component {
       current: null,
       lastSelectedCol: 0,
       editing: false,
+      editingCell: null,
       copyableValue: undefined,
       selectedObjectId: undefined,
       simplifiedSchema: this.getSimplifiedSchema(props.schema, props.className),
@@ -1153,7 +1154,8 @@ export default class DataBrowser extends React.Component {
   setEditing(editing) {
     if (this.props.updateRow) {
       if (this.state.editing !== editing) {
-        this.setState({ editing: editing });
+        // The edited cell stays the same if another cell is selected while editing
+        this.setState(({ current }) => ({ editing, editingCell: editing ? current : null }));
       }
     }
   }
@@ -2570,7 +2572,7 @@ export default class DataBrowser extends React.Component {
             appId={applicationId}
             order={this.state.order}
             current={this.state.current}
-            editing={this.state.editing}
+            editingCell={this.state.editing ? this.state.editingCell : null}
             simplifiedSchema={this.state.simplifiedSchema}
             className={className}
             editCloneRows={editCloneRows}
