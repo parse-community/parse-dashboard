@@ -1,3 +1,10 @@
+## [10.0.1-alpha.20](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.19...10.0.1-alpha.20) (2026-12-20)
+
+
+### Bug Fixes
+
+* Protected fields and CLP dialogs offer fields of other classes and don't show save errors ([#3580](https://github.com/parse-community/parse-dashboard/issues/3580)) ([6f54723](https://github.com/parse-community/parse-dashboard/commit/6f54723817d63da76a85cf0292b75e6cca6c2aca))
+
 ## [10.0.1-alpha.19](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.18...10.0.1-alpha.19) (2026-12-20)
 
 
