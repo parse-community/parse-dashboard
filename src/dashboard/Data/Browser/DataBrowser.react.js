@@ -889,6 +889,9 @@ export default class DataBrowser extends React.Component {
       // check if there is multiple selected cells
       const { rowStart, rowEnd, colStart, colEnd } = this.state.selectedCells;
       if (rowStart !== -1 && rowEnd !== -1 && colStart !== -1 && colEnd !== -1) {
+        if (!this.props.data?.[rowEnd]) {
+          return;
+        }
         let copyableValue = '';
 
         for (let rowIndex = rowStart; rowIndex <= rowEnd; rowIndex++) {
@@ -967,6 +970,8 @@ export default class DataBrowser extends React.Component {
     this.state.order.forEach((column, index) => {
       column.visible && visibleColumnIndexes.push(index);
     });
+    // There are no rows while the table loads, and fewer rows if some are gone after a refresh
+    const rows = this.props.data || [];
     const firstVisibleColumnIndex = Math.min(...visibleColumnIndexes);
     const lastVisibleColumnIndex = Math.max(...visibleColumnIndexes);
 
@@ -1008,13 +1013,16 @@ export default class DataBrowser extends React.Component {
         // Calculate step size based on batch navigation mode
         const stepSize = this.state.panelCount > 1 && this.state.batchNavigate && this.state.isPanelVisible ? this.state.panelCount : 1;
         const newRow = e.ctrlKey || e.metaKey ? 0 : Math.max(this.state.current.row - stepSize, 0);
+        if (!rows[newRow]) {
+          break;
+        }
         this.setState({
           current: {
             row: newRow,
             col: this.state.current.col,
           },
         });
-        const newObjectId = this.props.data[newRow].id;
+        const newObjectId = rows[newRow].id;
         this.setSelectedObjectId(newObjectId);
         this.setState({ showAggregatedData: true });
         e.preventDefault();
@@ -1046,8 +1054,11 @@ export default class DataBrowser extends React.Component {
         const stepSizeDown = this.state.panelCount > 1 && this.state.batchNavigate && this.state.isPanelVisible ? this.state.panelCount : 1;
         const newRow =
           e.ctrlKey || e.metaKey
-            ? this.props.data.length - 1
-            : Math.min(this.state.current.row + stepSizeDown, this.props.data.length - 1);
+            ? rows.length - 1
+            : Math.min(this.state.current.row + stepSizeDown, rows.length - 1);
+        if (!rows[newRow]) {
+          break;
+        }
         this.setState({
           current: {
             row: newRow,
@@ -1055,7 +1066,7 @@ export default class DataBrowser extends React.Component {
           },
         });
 
-        const newObjectIdDown = this.props.data[newRow].id;
+        const newObjectIdDown = rows[newRow].id;
         this.setSelectedObjectId(newObjectIdDown);
         this.setState({ showAggregatedData: true });
         e.preventDefault();
@@ -1073,8 +1084,8 @@ export default class DataBrowser extends React.Component {
       }
       case 32: { // Space
         // Only handle space if not editing and there's a current row selected
-        if (!this.state.editing && this.state.current?.row >= 0) {
-          const rowId = this.props.data[this.state.current.row].id;
+        if (!this.state.editing && rows[this.state.current.row]) {
+          const rowId = rows[this.state.current.row].id;
           const isSelected = this.props.selection[rowId];
           this.props.selectRow(rowId, !isSelected);
           e.preventDefault();

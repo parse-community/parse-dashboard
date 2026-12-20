@@ -39,14 +39,30 @@ let container;
 let root;
 let app;
 let appCount = 0;
-// The schemas on the server
+// The schemas and the rows of the class Item on the server
 let schemas;
+let rows;
+// Callbacks that release the responses that are held back, or null to hold back none
+let heldResponses;
+// Errors that are thrown in event listeners
+let errors;
+
+function handleError(event) {
+  event.preventDefault();
+  errors.push(event.error.message);
+}
 
 // Answers the requests of the Parse SDK like Parse Server does
 async function request(method, path, data) {
   // Every response arrives in a task of its own
   await new Promise(resolve => setTimeout(resolve));
   const [route, className] = path.split('/');
+  if (route === 'classes' && heldResponses) {
+    await new Promise(resolve => heldResponses.push(resolve));
+  }
+  if (route === 'functions') {
+    return { result: 'Done' };
+  }
   if (route === 'schemas') {
     if (method === 'GET') {
       return { results: Object.values(schemas) };
@@ -63,9 +79,7 @@ async function request(method, path, data) {
     return schemas[className];
   }
   if (path === 'classes/Item') {
-    return data.count
-      ? { results: [], count: 1 }
-      : { results: [{ objectId: 'idA', name: 'A', count: 1 }] };
+    return data.count ? { results: [], count: rows.length } : { results: rows };
   }
   if (route === 'classes') {
     return { results: [], count: 0 };
@@ -96,7 +110,11 @@ async function renderBrowser() {
   );
   await waitFor(() => getByText('A'));
   // The permissions are shown once the class counts are loaded
-  await waitFor(() => getByText('1 object • Public Read and Write enabled'));
+  await waitFor(() => getByText('2 objects • Public Read and Write enabled'));
+}
+
+function pressKey(keyCode, options) {
+  document.body.dispatchEvent(new KeyboardEvent('keydown', { keyCode, bubbles: true, ...options }));
 }
 
 async function openPermissions() {
@@ -112,7 +130,19 @@ beforeEach(() => {
       fields: { objectId: { type: 'String' }, name: { type: 'String' }, count: { type: 'Number' } },
       classLevelPermissions: publicPermissions(),
     },
+    Other: {
+      className: 'Other',
+      fields: { objectId: { type: 'String' } },
+      classLevelPermissions: publicPermissions(),
+    },
   };
+  rows = [
+    { objectId: 'idA', name: 'A', count: 1 },
+    { objectId: 'idB', name: 'B', count: 2 },
+  ];
+  heldResponses = null;
+  errors = [];
+  window.addEventListener('error', handleError);
   // The schema of an app is kept between tests, so that every test needs its own app
   const appConfig = {
     appName: 'App',
@@ -120,6 +150,7 @@ beforeEach(() => {
     masterKey: 'masterKey',
     serverURL: 'http://localhost/parse',
     supportedPushLocales: [],
+    scripts: [{ title: 'Run', classes: ['Item'], cloudCodeFunction: 'run' }],
     serverInfo: {
       features: {
         schemas: {
@@ -155,6 +186,7 @@ beforeEach(() => {
 afterEach(() => {
   root.unmount();
   container.remove();
+  window.removeEventListener('error', handleError);
   window.localStorage.clear();
   jest.restoreAllMocks();
 });
@@ -207,10 +239,60 @@ describe('Data browser', () => {
     dispatchMouseEvent(getByText('A'), 'contextmenu');
     await waitFor(() => getByText('Set filter'));
 
-    document.body.dispatchEvent(
-      new KeyboardEvent('keydown', { keyCode: 67, metaKey: true, bubbles: true })
-    );
+    pressKey(67, { metaKey: true });
 
     expect(copy.mock.lastCall[0]).toBe('A\t1');
+  });
+
+  it.each(['Other', 'Refresh'])(
+    'stays open if rows are refreshed after a script while the table loads after a click on %s',
+    async text => {
+      await renderBrowser();
+      heldResponses = [];
+      dispatchMouseEvent(getByText('A'), 'contextmenu');
+      dispatchMouseEvent(await waitFor(() => getByText('Scripts')), 'mouseover');
+      await click('Run');
+      await waitFor(() => expect(heldResponses).toHaveLength(1));
+
+      await click(text);
+      await waitFor(() => expect(heldResponses).toHaveLength(2));
+      // The refreshed row arrives first
+      heldResponses[0]();
+      await new Promise(resolve => setTimeout(resolve, 50));
+      heldResponses[1]();
+
+      const count = text === 'Other' ? 0 : 2;
+      await waitFor(() => expect(container.querySelectorAll('.tableRow')).toHaveLength(count));
+      expect(getByText(`${count} objects • Public Read and Write enabled`)).toBeDefined();
+      expect(errors).toEqual([]);
+    }
+  );
+
+  describe.each([
+    ['the table loads', () => (heldResponses = [])],
+    ['the row is gone after a refresh', () => (rows = [])],
+  ])('if a key is pressed while %s', (_, setup) => {
+    it.each([
+      ['arrow up', 38, {}],
+      ['arrow down', 40, {}],
+      ['space', 32, {}],
+      ['copy', 67, { metaKey: true }],
+    ])('ignores the key %s', async (key, keyCode, options) => {
+      await renderBrowser();
+      await click('A');
+      if (key === 'copy') {
+        await click('2', { shiftKey: true });
+      }
+      copy.mockClear();
+      setup();
+
+      await click('Refresh');
+      await waitFor(() => expect(container.querySelectorAll('.tableRow')).toHaveLength(0));
+      await new Promise(resolve => setTimeout(resolve, 50));
+      pressKey(keyCode, options);
+
+      expect(errors).toEqual([]);
+      expect(copy).toHaveBeenCalledTimes(0);
+    });
   });
 });
