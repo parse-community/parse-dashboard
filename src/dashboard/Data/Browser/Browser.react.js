@@ -670,9 +670,6 @@ class Browser extends DashboardView {
     }
 
     const queryString = queryParams.toString();
-    if (queryString === currentUrlParams.toString()) {
-      return; // Going back would lead to the same page
-    }
     const url = queryString ? `browser/${source}?${queryString}` : `browser/${source}`;
 
     // Push new history entry instead of replacing to enable browser back button
@@ -3112,6 +3109,9 @@ class Browser extends DashboardView {
             <BrowserFooter
               skip={this.state.skip}
               setSkip={skip => {
+                if (skip === this.state.skip) {
+                  return; // Going back would lead to the same page
+                }
                 this.setState({ skip }, () => {
                   this.updateURL(skip, null);
                 });

@@ -304,7 +304,8 @@ describe('Data browser', () => {
       await waitFor(() => expect(getUrl()).toContain(`limit=${size}`));
     }
 
-    it('leads back to the previous class if a class without objects was opened', async () => {
+    it.each([100, 10])('leads back to the previous class if a class without objects was opened with page size %s', async size => {
+      window.localStorage.setItem('browserLimit', `${size}`);
       await renderAtUrl();
       await click('Other');
       await waitFor(() => getByText('0 objects • Public Read and Write enabled'));
@@ -316,8 +317,14 @@ describe('Data browser', () => {
       await waitFor(() => getByText('A'));
     });
 
-    it('contains a changed page size once', async () => {
+    it.each([1, 2])('contains a page size once that is changed on page %s', async page => {
+      rows = Array.from({ length: 25 }, (_, i) => ({ objectId: `id${i}`, name: `name ${i}`, count: i }));
+      window.localStorage.setItem('browserLimit', '20');
       await renderAtUrl();
+      if (page === 2) {
+        await click('⮕');
+        await waitFor(() => expect(getUrl()).toContain('skip=20'));
+      }
       const { length } = window.history;
 
       await setPageSize(10);
@@ -340,7 +347,8 @@ describe('Data browser', () => {
       expect(window.history).toHaveLength(length + 1);
     });
 
-    it('does not change if the field for the page is left without a change', async () => {
+    it.each([100, 10])('does not change if the field for the page is left without a change with page size %s', async size => {
+      window.localStorage.setItem('browserLimit', `${size}`);
       await renderAtUrl();
       const { length } = window.history;
       const page = [...container.querySelectorAll('input[type="text"]')].pop();
