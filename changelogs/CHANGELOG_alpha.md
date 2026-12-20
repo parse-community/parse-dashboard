@@ -1,3 +1,10 @@
+## [10.0.1-alpha.12](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.11...10.0.1-alpha.12) (2026-12-20)
+
+
+### Bug Fixes
+
+* Typed dates are discarded, config changes and permissions are outdated, and other regressions since React 19 upgrade ([#3570](https://github.com/parse-community/parse-dashboard/issues/3570)) ([c768201](https://github.com/parse-community/parse-dashboard/commit/c7682018460095c4ccdad437c99474f23e01bb4c))
+
 ## [10.0.1-alpha.11](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.10...10.0.1-alpha.11) (2026-12-20)
 
 
