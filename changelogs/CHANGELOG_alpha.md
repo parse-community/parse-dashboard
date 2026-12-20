@@ -1,3 +1,10 @@
+## [10.0.1-alpha.17](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.16...10.0.1-alpha.17) (2026-12-20)
+
+
+### Bug Fixes
+
+* Navigating back leads to the same page after "Related records" without results; remove back button from toolbar ([#3577](https://github.com/parse-community/parse-dashboard/issues/3577)) ([4e1a406](https://github.com/parse-community/parse-dashboard/commit/4e1a4063636576cf31631862b4e008613354db2d))
+
 ## [10.0.1-alpha.16](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.15...10.0.1-alpha.16) (2026-12-20)
 
 
