@@ -107,7 +107,7 @@ async function request(method, path, data) {
       : { results: data.where.$relatedTo ? [] : results.slice(0, data.limit ?? 100) };
   }
   if (route === 'classes') {
-    return { results: [], count: 0 };
+    return data.count ? { results: [], count: 0 } : { results: [] };
   }
   if (route === 'config') {
     if (method === 'PUT') {

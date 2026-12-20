@@ -110,7 +110,7 @@ function respond(method, path, data) {
         : { results: results.map(row => ({ ...row })) };
     }
     case 'classes/Other':
-      return { results: [], count: 0 };
+      return data.count ? { results: [], count: 0 } : { results: [] };
     case 'purge/Item':
       rows = [];
       return {};
