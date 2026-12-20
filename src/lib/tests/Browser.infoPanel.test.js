@@ -1172,15 +1172,19 @@ describe('Info panels of the data browser', () => {
     AJAX.get.mockResolvedValue({ apps: [{ ...appConfig, infoPanel }] });
     // Keeps the same rows displayed when another displayed row is selected
     window.localStorage.setItem('aggregationPanelBatchNavigate', 'false');
-    await renderBrowser();
+    await renderBrowser({ panelCount: 4 });
     await new Promise(resolve => setTimeout(resolve, 600));
     rows.forEach(row => (row.count = 5));
 
     await click('B');
-    await waitFor(() => expect(getPanels()).toEqual(['A: 0', 'B: 5', 'C: 0']));
+    await waitFor(() => expect(getPanels()).toEqual(['A: 0', 'B: 5', 'C: 0', 'D: 0']));
     await click('C');
+    await waitFor(() => expect(getPanels()).toEqual(['A: 0', 'B: 5', 'C: 5', 'D: 0']));
+    // The new data of D is prefetched now, because the rows were selected one after the other
+    await new Promise(resolve => setTimeout(resolve, 100));
+    await click('D');
 
-    await waitFor(() => expect(getPanels()).toEqual(['A: 0', 'B: 5', 'C: 5']));
+    await waitFor(() => expect(getPanels()).toEqual(['A: 0', 'B: 5', 'C: 5', 'D: 5']));
   });
 
   it('request data that is older than the stale time once if the panel function fails', async () => {
