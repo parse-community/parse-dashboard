@@ -743,9 +743,11 @@ class Browser extends DashboardView {
   createClass(className) {
     this.props.schema
       .dispatch(ActionTypes.CREATE_CLASS, { className })
-      .then(() => {
-        this.state.clp[className] = this.props.schema.data.get('CLPs').toJS()[className];
-        this.state.counts[className] = 0;
+      .then(data => {
+        this.setState(({ clp, counts }) => ({
+          clp: { ...clp, [className]: data.get('CLPs').toJS()[className] },
+          counts: { ...counts, [className]: 0 },
+        }));
         this.props.navigate(generatePath(this.context, 'browser/' + className));
       })
       .finally(() => {
@@ -842,8 +844,10 @@ class Browser extends DashboardView {
       defaultValue,
     };
     this.newColumn(payload, required).finally(() => {
-      this.setState({ showAddColumnDialog: false, keepAddingCols: false });
-      this.setState({ showAddColumnDialog: true, keepAddingCols: true });
+      // Open the dialog again after it was closed, so that it does not keep its values
+      this.setState({ showAddColumnDialog: false, keepAddingCols: false }, () =>
+        this.setState({ showAddColumnDialog: true, keepAddingCols: true })
+      );
     });
   }
 
@@ -1108,6 +1112,10 @@ class Browser extends DashboardView {
     // snapshot) may not reflect the freshly-loaded classes yet.
     const data = schemaData || this.props.schema.data;
     const classes = data.get('classes');
+    const clps = data.get('CLPs');
+    if (clps) {
+      this.setState({ clp: clps.toJS() });
+    }
     if (this.state.computingClassCounts === false && classes) {
       this.setState({ computingClassCounts: true });
 
@@ -1130,20 +1138,10 @@ class Browser extends DashboardView {
       } catch (error) {
         // A rejected getClassCount must not abort the reset below: otherwise
         // computingClassCounts stays latched true and the guard above blocks all
-        // future count/CLP updates (permanent deadlock).
+        // future count updates (permanent deadlock).
         console.error('Failed to fetch class counts', error);
       } finally {
-        // Read the latest CLPs after the await: a concurrent SET_CLP during the
-        // count fetch is skipped by the computingClassCounts guard above, so using
-        // the captured `data` snapshot here would clobber that update. Fall back to
-        // the snapshot only if the live schema data is unavailable. Guard the read
-        // so a missing CLPs can't throw here and re-latch computingClassCounts.
-        const schema = this.props.schema.data || data;
-        const clps = schema && schema.get('CLPs');
-        this.setState({
-          ...(clps ? { clp: clps.toJS() } : {}),
-          computingClassCounts: false,
-        });
+        this.setState({ computingClassCounts: false });
       }
     }
   }
