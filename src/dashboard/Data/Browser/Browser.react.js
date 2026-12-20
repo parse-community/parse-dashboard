@@ -205,9 +205,6 @@ class Browser extends DashboardView {
       allClassesSchema: {},
       configData: {},
       classwiseCloudFunctions: {},
-      AggregationPanelData: {},
-      isLoadingInfoPanel: false,
-      errorAggregatedData: {},
       classFilters: {}, // Map of className -> filters array
       selectedCellsCount: 0,
       selectedData: [],
@@ -240,8 +237,6 @@ class Browser extends DashboardView {
     this.showExport = this.showExport.bind(this);
     this.login = this.login.bind(this);
     this.logout = this.logout.bind(this);
-    this.setLoadingInfoPanel = this.setLoadingInfoPanel.bind(this);
-    this.setErrorAggregatedData = this.setErrorAggregatedData.bind(this);
     this.toggleMasterKeyUsage = this.toggleMasterKeyUsage.bind(this);
     this.showAttachRowsDialog = this.showAttachRowsDialog.bind(this);
     this.cancelAttachRows = this.cancelAttachRows.bind(this);
@@ -305,16 +300,10 @@ class Browser extends DashboardView {
     this.onMouseUpRowCheckBox = this.onMouseUpRowCheckBox.bind(this);
     this.onMouseOverRowCheckBox = this.onMouseOverRowCheckBox.bind(this);
     this.classAndCloudFuntionMap = this.classAndCloudFuntionMap.bind(this);
-    this.fetchAggregationPanelData = this.fetchAggregationPanelData.bind(this);
-    this.setAggregationPanelData = this.setAggregationPanelData.bind(this);
-    this.cancelAggregationPanelData = this.cancelAggregationPanelData.bind(this);
     this.handleCellSelectionChange = this.handleCellSelectionChange.bind(this);
     this.fetchArrayConfigParams = this.fetchArrayConfigParams.bind(this);
     this.handleAddToArrayConfig = this.handleAddToArrayConfig.bind(this);
     this.handleConfirmAddToConfig = this.handleConfirmAddToConfig.bind(this);
-
-    // Map of objectId -> promise for ongoing info panel cloud function requests
-    this.infoPanelQueries = {};
 
     this.importDialogRef = null;
 
@@ -413,8 +402,6 @@ class Browser extends DashboardView {
     if (this.currentQuery) {
       this.currentQuery.cancel();
     }
-    Object.values(this.infoPanelQueries).forEach(q => q.cancel?.());
-    this.infoPanelQueries = {};
     this.removeLocation();
     window.removeEventListener('mouseup', this.onMouseUpRowCheckBox);
   }
@@ -463,96 +450,6 @@ class Browser extends DashboardView {
     // Refresh Cloud Config array params when app changes
     if (this.props.params.appId !== nextProps.params.appId) {
       this.fetchArrayConfigParams();
-    }
-  }
-
-  setLoadingInfoPanel(bool) {
-    this.setState({
-      isLoadingInfoPanel: bool,
-    });
-  }
-
-  setErrorAggregatedData(data) {
-    this.setState({
-      errorAggregatedData: data,
-    });
-  }
-
-  fetchAggregationPanelData(objectId, className, appId) {
-    // Cancel any existing request for this specific objectId
-    if (this.infoPanelQueries[objectId]) {
-      this.infoPanelQueries[objectId].cancel?.();
-      delete this.infoPanelQueries[objectId];
-    }
-
-    this.setState({
-      isLoadingInfoPanel: true,
-    });
-
-    const params = {
-      object: Parse.Object.extend(className).createWithoutData(objectId).toPointer(),
-    };
-    let requestTask;
-    const options = {
-      useMasterKey: true,
-      requestTask: task => {
-        requestTask = task;
-      },
-    };
-    const appName = this.props.params.appId;
-    const cloudCodeFunction =
-      this.state.classwiseCloudFunctions[`${appId}${appName}`]?.[className][0].cloudCodeFunction;
-
-    const promise = Parse.Cloud.run(cloudCodeFunction, params, options);
-    promise.cancel = () => requestTask?.abort();
-    this.infoPanelQueries[objectId] = promise;
-    promise.then(
-      result => {
-        if (this.infoPanelQueries[objectId] !== promise) {
-          return;
-        }
-        if (result && result.panel && result.panel && result.panel.segments) {
-          this.setState({ AggregationPanelData: result, isLoadingInfoPanel: false, lastFetchedObjectId: objectId });
-        } else {
-          const message = 'Improper JSON format';
-          this.setState({
-            isLoadingInfoPanel: false,
-            errorAggregatedData: message,
-          });
-          this.showNote(message, true);
-        }
-      },
-      error => {
-        if (this.infoPanelQueries[objectId] !== promise) {
-          return;
-        }
-        this.setState({
-          isLoadingInfoPanel: false,
-          errorAggregatedData: error.message,
-        });
-        this.showNote(error.message, true);
-      }
-    ).finally(() => {
-      if (this.infoPanelQueries[objectId] === promise) {
-        delete this.infoPanelQueries[objectId];
-      }
-    });
-  }
-
-  setAggregationPanelData(data, objectId) {
-    this.setState({ AggregationPanelData: data, lastFetchedObjectId: objectId });
-  }
-
-  // Cancels the info panel requests of the objects that match the filter
-  cancelAggregationPanelData(filter) {
-    const objectIds = Object.keys(this.infoPanelQueries).filter(filter);
-    objectIds.forEach(objectId => {
-      this.infoPanelQueries[objectId].cancel?.();
-      delete this.infoPanelQueries[objectId];
-    });
-    // End the loading state if the last request was cancelled
-    if (objectIds.length > 0 && Object.keys(this.infoPanelQueries).length === 0) {
-      this.setState({ isLoadingInfoPanel: false });
     }
   }
 
@@ -1791,9 +1688,6 @@ class Browser extends DashboardView {
       {
         ordering: ordering,
         selection: {},
-        errorAggregatedData: {},
-        isLoadingInfoPanel: false,
-        AggregationPanelData: {},
       },
       () => this.fetchData(source, this.state.filters)
     );
@@ -3205,15 +3099,6 @@ class Browser extends DashboardView {
               onMouseOverRowCheckBox={this.onMouseOverRowCheckBox}
               classes={this.classes}
               classwiseCloudFunctions={this.state.classwiseCloudFunctions}
-              callCloudFunction={this.fetchAggregationPanelData}
-              cancelCloudFunction={this.cancelAggregationPanelData}
-              isLoadingCloudFunction={this.state.isLoadingInfoPanel}
-              setLoadingInfoPanel={this.setLoadingInfoPanel}
-              AggregationPanelData={this.state.AggregationPanelData}
-              setAggregationPanelData={this.setAggregationPanelData}
-              lastFetchedObjectId={this.state.lastFetchedObjectId}
-              setErrorAggregatedData={this.setErrorAggregatedData}
-              errorAggregatedData={this.state.errorAggregatedData}
               appName={this.props.params.appId}
               limit={this.state.limit}
               skip={this.state.skip}

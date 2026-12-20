@@ -17,10 +17,7 @@ const AggregationPanel = ({
   data,
   isLoadingCloudFunction,
   showAggregatedData,
-  setErrorAggregatedData,
-  errorAggregatedData,
   showNote,
-  setSelectedObjectId,
   selectedObjectId,
   className,
   appName,
@@ -39,13 +36,6 @@ const AggregationPanel = ({
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const reloadTimerRef = useRef(null);
   const elapsedIntervalRef = useRef(null);
-
-  useEffect(() => {
-    if (Object.keys(errorAggregatedData).length !== 0) {
-      setSelectedObjectId(null);
-      setErrorAggregatedData({});
-    }
-  }, [errorAggregatedData, setSelectedObjectId, setErrorAggregatedData]);
 
   const isLoadingInfoPanel = useMemo(
     () => depth === 0 && selectedObjectId && isLoadingCloudFunction && showAggregatedData,
@@ -77,10 +67,9 @@ const AggregationPanel = ({
       depth === 0
         ? selectedObjectId &&
           showAggregatedData &&
-          data.panel?.segments &&
-          Object.keys(errorAggregatedData).length === 0
+          data.panel?.segments
         : true,
-    [depth, selectedObjectId, showAggregatedData, data, errorAggregatedData]
+    [depth, selectedObjectId, showAggregatedData, data]
   );
 
   const fetchNestedData = useCallback(async () => {
@@ -165,10 +154,7 @@ const AggregationPanel = ({
                     data={{}}
                     isLoadingCloudFunction={false}
                     showAggregatedData={true}
-                    setErrorAggregatedData={setErrorAggregatedData}
-                    errorAggregatedData={errorAggregatedData}
                     showNote={showNote}
-                    setSelectedObjectId={setSelectedObjectId}
                     selectedObjectId={selectedObjectId}
                     className={className}
                     depth={depth + 1}

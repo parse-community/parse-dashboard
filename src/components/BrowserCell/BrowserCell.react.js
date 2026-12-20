@@ -283,7 +283,6 @@ export default class BrowserCell extends Component {
   //#region Cell Context Menu related methods
 
   onContextMenu(event) {
-    this.props.setErrorAggregatedData({});
     if (event.type !== 'contextmenu') {
       return;
     }
@@ -296,9 +295,6 @@ export default class BrowserCell extends Component {
     if (this.props.selectedObjectId !== this.props.objectId) {
       this.props.setShowAggregatedData(true);
       this.props.setSelectedObjectId(this.props.objectId);
-      if (this.props.isPanelVisible) {
-        this.props.callCloudFunction(this.props.objectId, this.props.className, this.props.appId);
-      }
     }
 
     const available = Filters.availableFilters(

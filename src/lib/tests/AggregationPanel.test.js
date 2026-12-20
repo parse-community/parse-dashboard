@@ -57,9 +57,6 @@ function render(props) {
       <AggregationPanel
         showAggregatedData={true}
         isLoadingCloudFunction={false}
-        errorAggregatedData={{}}
-        setErrorAggregatedData={() => {}}
-        setSelectedObjectId={() => {}}
         showNote={() => {}}
         className="Profile"
         appName="app"

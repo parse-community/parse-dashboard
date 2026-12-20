@@ -26,6 +26,7 @@ jest.mock('react-dnd', () => ({
 jest.mock('react-dnd-html5-backend', () => ({ HTML5Backend: {} }));
 
 const Browser = require('../../dashboard/Data/Browser/Browser.react').default;
+const GraphPreferencesManager = require('../GraphPreferencesManager').default;
 
 // These tests render without act(), because it changes when React applies state
 // updates, and that timing decides whether the info panels stay open.
@@ -149,9 +150,9 @@ function getByText(text) {
   return element;
 }
 
-function dispatchMouseEvent(element, type) {
+function dispatchMouseEvent(element, type, options) {
   element.dispatchEvent(
-    new MouseEvent(type, { bubbles: true, cancelable: true, clientX: 10, clientY: 10 })
+    new MouseEvent(type, { bubbles: true, cancelable: true, clientX: 10, clientY: 10, ...options })
   );
 }
 
@@ -189,6 +190,17 @@ function getPanels() {
   return [...container.querySelectorAll('.resizablePanel [tabindex="0"]')].map(
     panel => (panel.querySelector('.text-element') || panel).textContent
   );
+}
+
+// Records for which rows the data of the info panels is requested
+function recordPanelRequests() {
+  const requestedRows = [];
+  const { panel } = cloudFunctions;
+  cloudFunctions.panel = row => {
+    requestedRows.push(row.name);
+    return panel(row);
+  };
+  return requestedRows;
 }
 
 // The values in the last column of the table
@@ -331,7 +343,6 @@ describe('Info panels of the data browser', () => {
     await waitFor(() => expect(heldResponses).toHaveLength(1));
 
     await click('D');
-    await waitFor(() => expect(getPanels()).toEqual(['D: 0']));
     await runScript(getByText('D'));
     await waitFor(() => expect(getPanels()).toEqual(['D: 1']));
     heldResponses[0]();
@@ -379,15 +390,21 @@ describe('Info panels of the data browser', () => {
     ['returns malformed data', 'Improper JSON format', () => ({})],
   ])('show an error note if the panel function %s after a script', async (_, note, panel) => {
     await renderBrowser({ panelCount: 1 });
+    const { panel: workingPanel } = cloudFunctions;
     cloudFunctions.panel = panel;
 
     await runScript(getByText('A'));
 
     await waitFor(() => getByText(note));
     expect(getPanels()).toEqual(['No object selected.']);
+    // Selecting the row again loads its data
+    cloudFunctions.panel = workingPanel;
+    await click('A');
+    await waitFor(() => expect(getPanels()).toEqual(['A: 1']));
   });
 
   it('stay open if the panel function returns malformed data for one of them', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => {});
     await renderBrowser();
     cloudFunctions.panel = () => ({ message: 'Archived' });
 
@@ -422,6 +439,7 @@ describe('Info panels of the data browser', () => {
   });
 
   it('ignore malformed data of an object that is not selected anymore', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => {});
     await renderBrowser({ panelCount: 1 });
     const { panel } = cloudFunctions;
     cloudFunctions.panel = row => (row.name === 'B' ? {} : panel(row));
@@ -438,6 +456,7 @@ describe('Info panels of the data browser', () => {
   });
 
   it('ignore malformed data of an object that is not selected anymore after a panel was removed', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => {});
     await renderBrowser({ panelCount: 1 });
     await click('Add Panel');
     await waitFor(() => expect(getPanels()).toEqual(['A: 0', 'B: 0']));
@@ -469,6 +488,8 @@ describe('Info panels of the data browser', () => {
     await waitFor(() => expect(heldResponses).toHaveLength(1));
     await click('Add Panel');
     await click('C');
+    await waitFor(() => expect(getPanels()).toEqual(['', 'C: 0']));
+    heldResponses[0]();
 
     await waitFor(() => expect(getPanels()).toEqual(['B: 0', 'C: 0']));
   });
@@ -483,9 +504,8 @@ describe('Info panels of the data browser', () => {
     await click('A');
     await waitFor(() => expect(heldResponses).toHaveLength(1));
     await click('B');
-    await waitFor(() => expect(getPanels()).toEqual(['A: 0', 'B: 0']));
     heldResponses[0]();
-    await new Promise(resolve => setTimeout(resolve, 100));
+    await waitFor(() => expect(getPanels()).toEqual(['A: 0', 'B: 0']));
     await click('Remove Panel');
 
     await waitFor(() => expect(getPanels()).toEqual(['B: 0']));
@@ -646,17 +666,15 @@ describe('Info panels of the data browser', () => {
     rows.forEach(row => (row.count = 5));
     await click('Refresh');
     await waitFor(() => expect(getTableCounts()).toEqual(['5', '5', '5', '5']));
-    const { panel } = cloudFunctions;
-    cloudFunctions.panel = jest.fn(panel);
+    const requestedRows = recordPanelRequests();
 
     await click('Show 3 Panels');
     await waitFor(() => expect(getPanels()).toEqual(['A: 5', 'B: 5', 'C: 5']));
 
-    const requestedRows = cloudFunctions.panel.mock.calls.map(([{ name }]) => name);
     expect(requestedRows).toEqual(['A', 'B', 'C']);
   });
 
-  it('request the data of the other rows once when showing them selects the first row', async () => {
+  it('request the data of each row once when showing them selects the first row', async () => {
     const infoPanel = [{ ...appConfig.infoPanel[0], classes: ['Item', 'Other'] }];
     AJAX.get.mockResolvedValue({ apps: [{ ...appConfig, infoPanel }] });
     window.localStorage.setItem('aggregationPanelAutoLoadFirstRow', 'true');
@@ -667,16 +685,14 @@ describe('Info panels of the data browser', () => {
     await waitFor(() => expect(getTableCounts()).toEqual([]));
     await click('Item');
     await waitFor(() => expect(getTableCounts()).toHaveLength(4));
-    const { panel } = cloudFunctions;
-    cloudFunctions.panel = jest.fn(panel);
+    const requestedRows = recordPanelRequests();
     isHeldBack = path => path === 'functions/panel';
 
     await click('Show 3 Panels');
     // The data of the other rows is requested with a delay
     await new Promise(resolve => setTimeout(resolve, 500));
 
-    const requestedRows = cloudFunctions.panel.mock.calls.map(([{ name }]) => name);
-    expect(requestedRows.filter(name => name !== 'A')).toEqual(['B', 'C']);
+    expect(requestedRows).toEqual(['A', 'B', 'C']);
   });
 
   it('load data again that was still loading when the table was reloaded while they were hidden', async () => {
@@ -721,7 +737,7 @@ describe('Info panels of the data browser', () => {
     await click('A');
     await waitFor(() => expect(heldResponses).toHaveLength(1));
     await click('B');
-    await waitFor(() => expect(getPanels()).toEqual(['A: 0', 'B: 0']));
+    await waitFor(() => expect(getPanels()).toEqual(['', 'B: 0']));
 
     await click('Hide 2 Panels');
     rows[0].count = 5;
@@ -826,4 +842,403 @@ describe('Info panels of the data browser', () => {
 
     await waitFor(() => expect(getPanels()).toEqual(['No object selected.']));
   });
+
+  it('show the data of a row that is selected with the arrow keys', async () => {
+    await renderBrowser({ panelCount: 1 });
+
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { keyCode: 40, bubbles: true }));
+
+    await waitFor(() => expect(getPanels()).toEqual(['B: 0']));
+  });
+
+  it('show the data of a row that is selected with the context menu', async () => {
+    await renderBrowser({ panelCount: 2 });
+
+    dispatchMouseEvent(getByText('C'), 'contextmenu');
+
+    await waitFor(() => expect(getPanels()).toEqual(['C: 0', 'D: 0']));
+  });
+
+  it('show the new data of a row that is selected again', async () => {
+    await renderBrowser({ panelCount: 1 });
+    await click('B');
+    await waitFor(() => expect(getPanels()).toEqual(['B: 0']));
+    rows[0].count = 5;
+
+    await click('A');
+
+    await waitFor(() => expect(getPanels()).toEqual(['A: 5']));
+  });
+
+  it('show the new data of a row whose data arrived while another row was selected', async () => {
+    await renderBrowser({ panelCount: 1 });
+    isHeldBack = (path, data) => data?.object?.objectId === 'idB' && !heldResponses.length;
+    await click('B');
+    await waitFor(() => expect(heldResponses).toHaveLength(1));
+    await click('C');
+    heldResponses[0]();
+    await new Promise(resolve => setTimeout(resolve, 100));
+    rows[1].count = 5;
+
+    await click('B');
+
+    await waitFor(() => expect(getPanels()).toEqual(['B: 5']));
+  });
+
+  it('show the new data of the selected row when they are shown again', async () => {
+    await renderBrowser({ panelCount: 1 });
+    await click('Hide Panel');
+    rows[0].count = 5;
+
+    await click('Show Panel');
+
+    await waitFor(() => expect(getPanels()).toEqual(['A: 5']));
+  });
+
+  it('do not request data when a range of cells is selected', async () => {
+    await renderBrowser({ panelCount: 1 });
+    const requestedRows = recordPanelRequests();
+
+    dispatchMouseEvent(getByText('B'), 'click', { shiftKey: true });
+    await waitFor(() => expect(getPanels()).toEqual(['No object selected.']));
+    await new Promise(resolve => setTimeout(resolve, 100));
+
+    expect(requestedRows).toEqual([]);
+  });
+
+  it('do not request data after the data browser was closed', async () => {
+    await renderBrowser({ panelCount: 2, row: 'C' });
+    const requestedRows = recordPanelRequests();
+
+    await click('A');
+    root.render(null);
+    // The data of B would be requested with a delay
+    await new Promise(resolve => setTimeout(resolve, 300));
+
+    expect(requestedRows).toEqual(['A']);
+  });
+
+  it('request the data of each row once when a row is selected', async () => {
+    await renderBrowser({ panelCount: 2 });
+    const requestedRows = recordPanelRequests();
+
+    await click('C');
+    await waitFor(() => expect(getPanels()).toEqual(['C: 0', 'D: 0']));
+
+    expect(requestedRows).toEqual(['C', 'D']);
+  });
+
+  it('request the data of the selected row once when a panel is added while it loads', async () => {
+    await renderBrowser({ panelCount: 1 });
+    const requestedRows = recordPanelRequests();
+    isHeldBack = path => path === 'functions/panel';
+
+    await runScript(getByText('A'));
+    await waitFor(() => expect(heldResponses).toHaveLength(1));
+    await click('Add Panel');
+    await waitFor(() => expect(requestedRows).toContain('B'));
+    await new Promise(resolve => setTimeout(resolve, 100));
+
+    expect(requestedRows).toEqual(['A', 'B']);
+  });
+
+  it('do not request the data of rows that are not displayed anymore', async () => {
+    await renderBrowser({ panelCount: 2, row: 'C' });
+    const requestedRows = recordPanelRequests();
+
+    await click('A');
+    await click('C');
+    // The data of B would be requested with a delay
+    await new Promise(resolve => setTimeout(resolve, 300));
+
+    expect(requestedRows).toEqual(['A']);
+  });
+
+  it('do not request the data of a row again that is selected again while it loads', async () => {
+    await renderBrowser({ panelCount: 1 });
+    const requestedRows = recordPanelRequests();
+    isHeldBack = (path, data) => data?.object?.objectId === 'idB';
+    await click('B');
+    await waitFor(() => expect(heldResponses).toHaveLength(1));
+
+    await click('C');
+    await waitFor(() => expect(getPanels()).toEqual(['C: 0']));
+    await click('B');
+    await new Promise(resolve => setTimeout(resolve, 100));
+    heldResponses[0]();
+
+    await waitFor(() => expect(getPanels()).toEqual(['B: 0']));
+    expect(requestedRows).toEqual(['B', 'C']);
+  });
+
+  it('request the data of a displayed row once that would also be prefetched', async () => {
+    const infoPanel = [{ ...appConfig.infoPanel[0], prefetchObjects: 1 }];
+    AJAX.get.mockResolvedValue({ apps: [{ ...appConfig, infoPanel }] });
+    await renderBrowser({ panelCount: 2 });
+    const requestedRows = recordPanelRequests();
+
+    // Selecting one row after the other starts prefetching
+    await click('B');
+    await click('C');
+    await waitFor(() => expect(getPanels()).toEqual(['C: 0', 'D: 0']));
+    await new Promise(resolve => setTimeout(resolve, 200));
+
+    expect(requestedRows).toEqual(['C', 'D']);
+  });
+
+  it('prefetch the images of a row that is prefetched', async () => {
+    const infoPanel = [{ ...appConfig.infoPanel[0], prefetchObjects: 1 }];
+    AJAX.get.mockResolvedValue({ apps: [{ ...appConfig, infoPanel }] });
+    jest.spyOn(window.DOMTokenList.prototype, 'supports').mockReturnValue(true);
+    await renderBrowser({ panelCount: 1 });
+    cloudFunctions.panel = ({ name }) => ({
+      panel: { segments: [{ items: [{ type: 'image', url: `http://localhost/${name}.png` }] }] },
+    });
+
+    // Selecting one row after the other starts prefetching
+    await click('B');
+    await click('C');
+
+    await waitFor(() =>
+      expect(document.head.querySelector('link[href="http://localhost/D.png"]')).not.toBeNull()
+    );
+    expect(document.head.querySelector('link[href="http://localhost/C.png"]')).toBeNull();
+  });
+
+  it('do not request the data of a row again that is being prefetched', async () => {
+    const infoPanel = [{ ...appConfig.infoPanel[0], prefetchObjects: 1 }];
+    AJAX.get.mockResolvedValue({ apps: [{ ...appConfig, infoPanel }] });
+    await renderBrowser({ panelCount: 1 });
+    const requestedRows = recordPanelRequests();
+    isHeldBack = (path, data) => data?.object?.objectId === 'idD';
+    // Selecting one row after the other starts prefetching
+    await click('B');
+    await click('C');
+    await waitFor(() => expect(heldResponses).toHaveLength(1));
+
+    await click('D');
+    await new Promise(resolve => setTimeout(resolve, 100));
+    heldResponses[0]();
+    await waitFor(() => expect(getPanels()).toEqual(['D: 0']));
+
+    expect(requestedRows).toEqual(['B', 'C', 'D']);
+  });
+
+  it('keep the first row selected that is loaded after another class was opened', async () => {
+    const infoPanel = [{ ...appConfig.infoPanel[0], classes: ['Item', 'Other'] }];
+    AJAX.get.mockResolvedValue({ apps: [{ ...appConfig, infoPanel }] });
+    window.localStorage.setItem('aggregationPanelAutoLoadFirstRow', 'true');
+    // The graph settings arrive after the rows
+    jest
+      .spyOn(GraphPreferencesManager.prototype, 'getGraphs')
+      .mockImplementation(() => new Promise(resolve => setTimeout(() => resolve([]), 200)));
+    await renderBrowser({ panelCount: 1 });
+
+    await click('Other');
+    await waitFor(() => expect(getTableCounts()).toEqual([]));
+    await click('Item');
+    await waitFor(() => expect(getPanels()).toEqual(['A: 0']));
+    await new Promise(resolve => setTimeout(resolve, 300));
+
+    expect(getPanels()).toEqual(['A: 0']);
+  });
+
+  it.each([
+    ['D', 'D', ['No object selected.'], ['D: 0']],
+    ['C', 'D', ['C: 0', 'No object selected.'], ['D: 0']],
+    ['C', 'B', ['C: 0', 'No object selected.'], ['B: 0', 'C: 0', 'D: 0']],
+    ['C', 'Add Panel', ['C: 0', 'No object selected.'], ['C: 0', 'D: 0']],
+  ])('load data again that failed after a click on %s with a click on %s', async (first, second, failed, loaded) => {
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    await renderBrowser();
+    const { panel } = cloudFunctions;
+    cloudFunctions.panel = row => {
+      if (row.name === 'D') {
+        throw new Parse.Error(Parse.Error.SCRIPT_FAILED, 'Failed.');
+      }
+      return panel(row);
+    };
+    await click(first);
+    await new Promise(resolve => setTimeout(resolve, 200));
+    expect(getPanels()).toEqual(failed);
+    cloudFunctions.panel = panel;
+
+    await click(second);
+
+    await waitFor(() => expect(getPanels()).toEqual(loaded));
+  });
+
+  it('use prefetched data without requesting or prefetching it again', async () => {
+    const infoPanel = [{ ...appConfig.infoPanel[0], prefetchObjects: 1 }];
+    AJAX.get.mockResolvedValue({ apps: [{ ...appConfig, infoPanel }] });
+    await renderBrowser({ panelCount: 1 });
+    const requestedRows = recordPanelRequests();
+
+    // Selecting A, B and C one after the other prefetches D
+    for (const name of ['B', 'C', 'D', 'A', 'B', 'C']) {
+      await click(name);
+      await waitFor(() => expect(getPanels()).toEqual([`${name}: 0`]));
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+
+    expect(requestedRows).toEqual(['B', 'C', 'D', 'A', 'B', 'C']);
+  });
+
+  it('do not request data when they are hidden', async () => {
+    await renderBrowser({ panelCount: 1 });
+    const requestedRows = recordPanelRequests();
+
+    await click('Hide Panel');
+    await new Promise(resolve => setTimeout(resolve, 100));
+
+    expect(requestedRows).toEqual([]);
+  });
+
+  it('do not request data after they were hidden', async () => {
+    await renderBrowser({ panelCount: 2, row: 'C' });
+    const requestedRows = recordPanelRequests();
+
+    await click('A');
+    await click('Hide 2 Panels');
+    // The data of B would be requested with a delay
+    await new Promise(resolve => setTimeout(resolve, 300));
+    expect(requestedRows).toEqual(['A']);
+    await click('Show 2 Panels');
+
+    await waitFor(() => expect(getPanels()).toEqual(['A: 0', 'B: 0']));
+    expect(requestedRows).toEqual(['A', 'B']);
+  });
+
+  it('request the data of a row that was selected while they were hidden when they are shown', async () => {
+    const infoPanel = [{ ...appConfig.infoPanel[0], prefetchObjects: 1 }];
+    AJAX.get.mockResolvedValue({ apps: [{ ...appConfig, infoPanel }] });
+    await renderBrowser({ panelCount: 2 });
+    await click('Hide 2 Panels');
+    const requestedRows = recordPanelRequests();
+
+    // Selecting one row after the other would also start prefetching
+    await click('B');
+    await click('C');
+    await new Promise(resolve => setTimeout(resolve, 300));
+    expect(requestedRows).toEqual([]);
+    await click('Show 2 Panels');
+
+    await waitFor(() => expect(getPanels()).toEqual(['C: 0', 'D: 0']));
+    expect(requestedRows).toEqual(['C', 'D']);
+  });
+
+  it('request data again that is older than the stale time', async () => {
+    const infoPanel = [{ ...appConfig.infoPanel[0], prefetchStale: 0.2 }];
+    AJAX.get.mockResolvedValue({ apps: [{ ...appConfig, infoPanel }] });
+    await renderBrowser({ panelCount: 2 });
+    await click('C');
+    await waitFor(() => expect(getPanels()).toEqual(['C: 0', 'D: 0']));
+
+    rows.forEach(row => (row.count = 5));
+    await new Promise(resolve => setTimeout(resolve, 250));
+    // Other actions do not load the displayed data again
+    checkRow(3);
+    await new Promise(resolve => setTimeout(resolve, 100));
+    expect(getPanels()).toEqual(['C: 0', 'D: 0']);
+    await click('A');
+
+    await waitFor(() => expect(getPanels()).toEqual(['A: 5', 'B: 5']));
+  });
+
+  it.each([
+    ['a panel is removed', [], () => click('Remove Panel')],
+    ['a panel is added', ['D'], () => click('Add Panel')],
+    ['a script runs on another object', ['B'], () => runScript(getPanelHeader(1))],
+    ['another displayed row is selected', ['B'], () => click('B')],
+  ])('keep data that is older than the stale time when %s', async (_, expected, action) => {
+    const infoPanel = [{ ...appConfig.infoPanel[0], prefetchStale: 0.5 }];
+    AJAX.get.mockResolvedValue({ apps: [{ ...appConfig, infoPanel }] });
+    // Keeps the same rows displayed when another displayed row is selected
+    window.localStorage.setItem('aggregationPanelBatchNavigate', 'false');
+    await renderBrowser();
+    await new Promise(resolve => setTimeout(resolve, 600));
+    const requestedRows = recordPanelRequests();
+
+    await action();
+    await new Promise(resolve => setTimeout(resolve, 400));
+
+    expect(requestedRows).toEqual(expected);
+  });
+
+  it('request data that is older than the stale time once if the panel function fails', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    const infoPanel = [{ ...appConfig.infoPanel[0], prefetchStale: 0.5 }];
+    AJAX.get.mockResolvedValue({ apps: [{ ...appConfig, infoPanel }] });
+    await renderBrowser({ panelCount: 2, row: 'B' });
+    await click('D');
+    await waitFor(() => expect(getPanels()).toEqual(['D: 0']));
+    await new Promise(resolve => setTimeout(resolve, 600));
+    const { panel } = cloudFunctions;
+    cloudFunctions.panel = row => (row.name === 'B' ? {} : panel(row));
+    const requestedRows = recordPanelRequests();
+
+    await click('B');
+    await waitFor(() => expect(getPanels()).toEqual(['No object selected.', 'C: 0']));
+    await new Promise(resolve => setTimeout(resolve, 300));
+
+    expect(requestedRows).toEqual(['B', 'C']);
+  });
+
+  it('keep a row selected if the data of another displayed row is malformed', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    // Keeps the panel of A displayed when B is selected
+    window.localStorage.setItem('aggregationPanelBatchNavigate', 'false');
+    await renderBrowser({ panelCount: 2, row: 'C' });
+    const { panel } = cloudFunctions;
+    cloudFunctions.panel = row => (row.name === 'A' ? {} : panel(row));
+    isHeldBack = (path, data) => data?.object?.objectId === 'idA';
+    await click('A');
+    await waitFor(() => expect(heldResponses.length).toBeGreaterThan(0));
+    await click('B');
+
+    heldResponses.forEach(release => release());
+    await waitFor(() => expect(getPanels()).toEqual(['No object selected.', 'B: 0']));
+    // Adds panels starting from the selected row
+    await click('Add Panel');
+
+    await waitFor(() => expect(getPanels()).toEqual(['B: 0', 'C: 0', 'D: 0']));
+  });
+
+  it('reload only the panel whose reload button is clicked', async () => {
+    await renderBrowser({ panelCount: 2, row: 'C' });
+    // Holds back the first two requests for the data of B
+    isHeldBack = (path, data) => data?.object?.objectId === 'idB' && heldResponses.length < 2;
+    await click('A');
+    await waitFor(() => expect(heldResponses).toHaveLength(1));
+    // The reload button appears after 3 seconds of loading
+    await new Promise(resolve => setTimeout(resolve, 3_000));
+    rows[1].count = 5;
+    dispatchMouseEvent(await waitFor(getReloadButton), 'click');
+    await waitFor(() => expect(heldResponses).toHaveLength(2));
+
+    // The panel of A keeps its data while the panel of B reloads
+    expect(getPanels()).toEqual(['A: 0', '']);
+    heldResponses[1]();
+    await waitFor(() => expect(getPanels()).toEqual(['A: 0', 'B: 5']));
+    // The response to the first request is outdated
+    heldResponses[0]();
+    await new Promise(resolve => setTimeout(resolve, 100));
+    expect(getPanels()).toEqual(['A: 0', 'B: 5']);
+  }, 10_000);
+
+  it('show an error note if reloading a panel fails that is not selected', async () => {
+    await renderBrowser({ panelCount: 2, row: 'C' });
+    isHeldBack = (path, data) => data?.object?.objectId === 'idB';
+    await click('A');
+    await waitFor(() => expect(heldResponses).toHaveLength(1));
+    // The reload button appears after 3 seconds of loading
+    await new Promise(resolve => setTimeout(resolve, 3_000));
+    cloudFunctions.panel = () => {
+      throw new Parse.Error(Parse.Error.SCRIPT_FAILED, 'Reload failed.');
+    };
+    dispatchMouseEvent(await waitFor(getReloadButton), 'click');
+
+    await waitFor(() => getByText('Reload failed.'));
+    expect(getPanels()).toEqual(['A: 0', 'No object selected.']);
+  }, 10_000);
 });
