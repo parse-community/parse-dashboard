@@ -224,20 +224,14 @@ export default class ObjectPickerDialog extends React.Component {
   }
 
   updateSelectionFromInput(newValue) {
-    const { column } = this.props;
-    const isPointer = column.type === 'Pointer';
-    const newSelection = {};
-    newValue.split(', ').some(id => {
-      if (id.length === 10) {
-        newSelection[id] = true;
-        if (isPointer) {
-          this.setState({ selectionInput: id });
-          return true;
-        }
-      }
-    });
+    // The length of an ID depends on the server
+    let ids = newValue.split(',').map(id => id.trim()).filter(Boolean);
+    if (this.props.column.type === 'Pointer') {
+      ids = ids.slice(0, 1);
+    }
     this.setState({
-      selection: newSelection,
+      selection: Object.fromEntries(ids.map(id => [id, true])),
+      selectionInput: ids.join(', '),
       disableDataBrowserKeyControls: false,
     });
   }
