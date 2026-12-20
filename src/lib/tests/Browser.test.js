@@ -27,6 +27,8 @@ jest.mock('react-dnd', () => ({
   useDrop: () => [{}, () => {}],
 }));
 jest.mock('react-dnd-html5-backend', () => ({ HTML5Backend: {} }));
+// The test setup only reads class names that come right before a `{`, which these don't
+jest.mock('../../components/ScrollHint/ScrollHint.scss', () => ({ scrollHint: 'scrollHint', active: 'active' }));
 
 const copy = require('copy-to-clipboard');
 const Browser = require('../../dashboard/Data/Browser/Browser.react').default;
@@ -314,6 +316,11 @@ describe('Data browser', () => {
       return option;
     }
 
+    // The fields shown as protected
+    function getChips() {
+      return [...document.querySelectorAll('.chip .content')].map(({ textContent }) => textContent);
+    }
+
     beforeEach(() => {
       schemas.Item.fields.author = { type: 'Pointer', targetClass: '_User' };
       schemas.Item.classLevelPermissions.protectedFields = { '*': [] };
@@ -368,20 +375,52 @@ describe('Data browser', () => {
       expect(getByText('All fields allowed. Click to protect.')).toBeDefined();
     });
 
-    it('hides the suggestions without an error while the field to add a row is out of view', async () => {
+    it('shows a protected field that does not exist anymore, so that it can be removed', async () => {
+      schemas.Item.classLevelPermissions.protectedFields = { '*': ['gone'] };
+      await renderBrowser();
+      await openProtectedFields();
+      await waitFor(() => expect(getChips()).toEqual(['gone']));
+
+      await click('gone');
+      dispatchMouseEvent(await waitFor(() => getOption('name')), 'click');
+      await waitFor(() => expect(getChips()).toEqual(['gone', 'name']));
+      dispatchMouseEvent(getByText('gone').nextSibling, 'click');
+      await waitFor(() => expect(getChips()).toEqual(['name']));
+      await click('Save');
+
+      await waitFor(() => expect(schemas.Item.classLevelPermissions.protectedFields).toEqual({ '*': ['name'] }));
+    });
+
+    it('links to the docs of protected fields', async () => {
+      await renderBrowser();
+      await openProtectedFields();
+
+      expect(getByText('Learn more about protected fields').href).toBe(
+        'https://docs.parseplatform.org/defined-schema/guide/#clp-protected-fields-parameter'
+      );
+    });
+  });
+
+  it.each(['Class Level Permissions', 'Protected Fields'])(
+    'shows a hint to scroll and hides the suggestions in the dialog %s while the field to add a row is out of view',
+    async dialog => {
       await renderBrowser();
       const count = observers.length;
-      await openProtectedFields();
+      await click('Security');
+      await click(dialog);
+      await waitFor(() => getByText(`Edit ${dialog}`));
       const [notify] = observers.slice(count);
       document.querySelector('input[role="combobox"]').focus();
       await waitFor(() => expect(document.querySelector('.suggestions')).not.toBeNull());
 
       notify([{ intersectionRatio: 0 }]);
-      await waitFor(() => expect(document.querySelector('.suggestions')).toBeNull());
+      await waitFor(() => expect(document.querySelector('.scrollHint.active')).not.toBeNull());
+      expect(document.querySelector('.suggestions')).toBeNull();
       notify([{ intersectionRatio: 1 }]);
-      await waitFor(() => expect(document.querySelector('.suggestions')).not.toBeNull());
-    });
-  });
+      await waitFor(() => expect(document.querySelector('.scrollHint.active')).toBeNull());
+      expect(document.querySelector('.suggestions')).not.toBeNull();
+    }
+  );
 
   it('clears the dialog to add a column when another one is added', async () => {
     await renderBrowser();

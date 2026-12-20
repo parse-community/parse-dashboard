@@ -130,30 +130,24 @@ export default class MultiSelect extends React.Component {
 
     let content = null;
 
-    if (selection.length === 0 && this.props.placeHolder) {
+    // Chips show every selected value, also one that is not an option
+    const isEmpty = this.props.chips ? this.props.value.length === 0 : selection.length === 0;
+    if (isEmpty && this.props.placeHolder) {
       content = this.props.placeHolder;
       classes.push(styles.placeholder);
     } else {
       content = this.props.chips
-        ? selection.map((child, index) => {
-          let item;
-          if (Array.isArray(this.props.value)) {
-            item = this.props.value[index];
-          }
-          return (
-            <Chip
-              value={item}
-              key={'chip-' + index}
-              onClose={removed => {
-                if (removed) {
-                  this.select(removed);
-                }
-              }}
-            >
-              {child}
-            </Chip>
-          );
-        })
+        ? this.props.value.map(item => (
+          <Chip
+            value={item}
+            key={'chip-' + item}
+            onClose={removed => {
+              if (removed) {
+                this.select(removed);
+              }
+            }}
+          />
+        ))
         : this.props.formatSelection
           ? this.props.formatSelection(selection)
           : stringList(selection, this.props.endDelineator);
