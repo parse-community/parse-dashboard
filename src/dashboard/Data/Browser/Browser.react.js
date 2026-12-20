@@ -1203,9 +1203,10 @@ class Browser extends DashboardView {
       freshObjects.forEach(obj => {
         freshMap[obj.id] = obj;
       });
-      this.setState(prevState => ({
-        data: prevState.data.map(obj => freshMap[obj.id] || obj),
-      }));
+      this.setState(({ data }) =>
+        // There are no rows to refresh while the table loads
+        data ? { data: data.map(obj => freshMap[obj.id] || obj) } : null
+      );
     } catch (e) {
       this.showNote(e.message, true);
     }
