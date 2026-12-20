@@ -1,3 +1,10 @@
+## [10.0.1-alpha.19](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.18...10.0.1-alpha.19) (2026-12-20)
+
+
+### Bug Fixes
+
+* MFA login fails with "CSRF token validation failed" because the login form is posted twice ([#3579](https://github.com/parse-community/parse-dashboard/issues/3579)) ([a7cad94](https://github.com/parse-community/parse-dashboard/commit/a7cad941c386821f8eec2d308c644ea1bd3fc113))
+
 ## [10.0.1-alpha.18](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.17...10.0.1-alpha.18) (2026-12-20)
 
 
