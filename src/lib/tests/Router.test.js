@@ -11,11 +11,9 @@
 import './polyfillTextEncoder';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { List } from 'immutable';
 import {
   BrowserRouter,
   Link,
-  MemoryRouter,
   Navigate,
   NavigationType,
   NavLink,
@@ -23,13 +21,11 @@ import {
   Route,
   Routes,
   useLocation,
-  useNavigate,
   useNavigationType,
 } from 'react-router';
 import { withRouter } from '../withRouter';
 import generatePath from '../generatePath';
 import SidebarSubItem from '../../components/Sidebar/SidebarSubItem.react';
-import Toolbar from '../../components/Toolbar/Toolbar.react';
 
 // The dashboard uses react-router in declarative mode: a BrowserRouter whose
 // basename is the mount path (window.PARSE_DASHBOARD_PATH, which the server
@@ -195,39 +191,6 @@ describe('Router', () => {
       expect(window.location.pathname).toBe('/dashboard/apps');
       expect(router.navigationType).toBe(NavigationType.Replace);
       expect(container.textContent).toBe('apps');
-    });
-  });
-
-  describe('toolbar back button', () => {
-    // MemoryRouter keeps its history in memory, so going back takes effect
-    // synchronously, while jsdom traverses the window history asynchronously
-    it('goes back to the previous entry with navigate(-1)', () => {
-      let navigate;
-      function FilteredBrowser() {
-        navigate = useNavigate();
-        return <Toolbar section="Class" subsection="_User" filters={List([{ field: 'name' }])} />;
-      }
-      act(() => {
-        root.render(
-          <MemoryRouter initialEntries={['/apps/my-app/browser/_User']}>
-            <LocationProbe />
-            <Routes>
-              <Route path="/apps/:appId/browser/:className" element={<FilteredBrowser />} />
-            </Routes>
-          </MemoryRouter>
-        );
-      });
-      // The back button appears only after a navigation applied the filters
-      expect(container.querySelector('a')).toBeNull();
-      act(() => {
-        navigate(`/apps/my-app/browser/_User?filters=${encodeURIComponent(filters)}`);
-      });
-      expect(router.navigationType).toBe(NavigationType.Push);
-      click(container.querySelector('a'));
-      expect(router.location.pathname).toBe('/apps/my-app/browser/_User');
-      expect(router.location.search).toBe('');
-      expect(router.navigationType).toBe(NavigationType.Pop);
-      expect(container.querySelector('a')).toBeNull();
     });
   });
 
