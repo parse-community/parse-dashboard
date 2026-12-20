@@ -46,7 +46,7 @@ export default class BrowserTable extends React.Component {
     } else if (this.props.newObject !== props.newObject) {
       this.setState({ offset: 0 });
       this.tableRef.current.scrollTop = 0;
-    } else if (this.props.ordering !== props.ordering) {
+    } else if (this.props.ordering !== props.ordering || this.props.skip !== props.skip) {
       this.setState({ offset: 0 });
       this.tableRef.current.scrollTop = 0;
     } else if (this.props.filters.size !== props.filters.size) {

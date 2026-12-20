@@ -39,9 +39,6 @@ class BrowserFooter extends React.Component {
       this.props.setSkip(newSkip);
       this.setState({ pageInput: (Math.floor(newSkip / this.props.limit) + 1).toString() });
     }
-
-    const table = document.getElementById('browser-table');
-    table.scrollTo({ top: 0 });
   };
 
   handleInputChange = e => {

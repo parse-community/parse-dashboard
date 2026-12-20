@@ -373,6 +373,22 @@ describe('ObjectPickerDialog', () => {
     expect(removed.map(({ id }) => id)).toEqual(['idC']);
   });
 
+  it('shows an error and keeps the list if the relation can not be loaded', async () => {
+    const showNote = jest.fn();
+    const { request: send } = Parse.CoreManager.getRESTController();
+    send.mockImplementation(async (method, path, data) => {
+      if (data?.where?.$relatedTo) {
+        throw new Parse.Error(Parse.Error.INTERNAL_SERVER_ERROR, 'Server error.');
+      }
+      return request(method, path, data);
+    });
+
+    await renderRelationPicker({ showNote });
+
+    expect(showNote).toHaveBeenCalledWith('Server error.', true);
+    expect(getListedObjects()).toEqual(['A false', 'B false']);
+  });
+
   it('lists the page that was opened last if the responses arrive in another order', async () => {
     await renderPicker({ limit: 1 });
     const { request: send } = Parse.CoreManager.getRESTController();

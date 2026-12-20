@@ -97,7 +97,7 @@ async function request(method, path, data) {
     return data.count ? { results: [], count: rows.length } : { results: rows };
   }
   if (path === 'classes/Other') {
-    if (isRejected) {
+    if (isRejected && !data.count) {
       throw new Parse.Error(Parse.Error.INTERNAL_SERVER_ERROR, 'Server error.');
     }
     const ids = data.where.objectId?.$in;
