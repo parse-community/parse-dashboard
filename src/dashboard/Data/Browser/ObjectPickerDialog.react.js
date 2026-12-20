@@ -130,21 +130,14 @@ export default class ObjectPickerDialog extends React.Component {
   }
 
   addRelationData(objects) {
-    this.setState(({ initialRelationData, selection }) => {
+    this.setState(({ initialRelationData, selection, selectionInput }) => {
       const added = objects.filter(({ id }) => !initialRelationData.some(object => object.id === id));
-      if (!added.length) {
-        return null;
-      }
-      const newSelection = { ...selection };
-      added.forEach(({ id }) => {
-        if (!this.changedIds.has(id)) {
-          newSelection[id] = true;
-        }
-      });
+      const newIds = added.map(({ id }) => id).filter(id => !this.changedIds.has(id));
       return {
         initialRelationData: [...initialRelationData, ...added],
-        selection: newSelection,
-        selectionInput: Object.keys(newSelection).join(', '),
+        selection: { ...selection, ...Object.fromEntries(newIds.map(id => [id, true])) },
+        // Keep the text, because the user can be editing it
+        selectionInput: [selectionInput, ...newIds].filter(Boolean).join(', '),
       };
     });
   }

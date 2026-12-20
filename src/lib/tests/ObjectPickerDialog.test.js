@@ -398,7 +398,18 @@ describe('ObjectPickerDialog', () => {
     expect(getListedObjects()).toEqual(['C true']);
   });
 
-  it('removes an object that was deselected before it is known to be in a large relation', async () => {
+  it.each([
+    // The button in the list of selected objects
+    ['with its button', () => dispatchMouseEvent(getByText('idC'), 'click'), () => {}],
+    [
+      'in the field for the IDs, which is still edited',
+      async () => {
+        await act(async () => getIdField().focus());
+        await act(async () => enterText(getIdField(), 'idA'));
+      },
+      () => act(async () => getIdField().blur()),
+    ],
+  ])('removes an object that was deselected %s before it is known to be in a large relation', async (_, deselect, finish) => {
     related = ['A', 'C'];
     await renderRelationPicker({ limit: 1 });
     const { request: send } = Parse.CoreManager.getRESTController();
@@ -413,9 +424,10 @@ describe('ObjectPickerDialog', () => {
     await editIds('idA, idC');
     await dispatchMouseEvent(getByText('⮕'), 'click');
     await dispatchMouseEvent(getByText('⮕'), 'click');
-    // The button in the list of selected objects
-    await dispatchMouseEvent(getByText('idC'), 'click');
+    await deselect();
     await act(async () => respond());
+    expect(getIdField().value).toBe('idA');
+    await finish();
     expect(getListedObjects()).toEqual(['C false']);
     await dispatchMouseEvent(getByText('Save Relation'), 'click');
 
