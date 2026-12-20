@@ -19,7 +19,11 @@ const rootOptions = {
     // Report the error like React does without this option
     if (window.reportError) {
       window.reportError(error);
-    } else {
+      return;
+    }
+    const message = typeof error?.message === 'string' ? error.message : String(error);
+    const event = new ErrorEvent('error', { bubbles: true, cancelable: true, message, error });
+    if (window.dispatchEvent(event)) {
       console.error(error);
     }
   },

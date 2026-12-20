@@ -541,7 +541,6 @@ describe('Data browser', () => {
     it('is not opened if the page crashed there', async () => {
       root.unmount();
       root = createRoot(container, rootOptions);
-      window.reportError = jest.fn();
       window.history.pushState(null, '', '/apps/App/browser/Item');
       await renderBrowser({ Router: BrowserRouter });
       await click('Other');
@@ -552,8 +551,8 @@ describe('Data browser', () => {
       await click('Refresh');
       await waitFor(() => expect(container.textContent).toBe(''));
       crash.mockRestore();
-      expect(window.reportError).toHaveBeenCalledWith(new Error('Crash'));
-      delete window.reportError;
+      // jsdom has no reportError, so the error is reported as an error event like React does
+      expect(errors).toEqual(['Crash']);
 
       window.history.pushState(null, '', '/apps/App/browser');
       showBrowser({ Router: BrowserRouter });
