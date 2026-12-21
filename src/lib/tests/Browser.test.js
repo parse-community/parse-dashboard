@@ -57,7 +57,7 @@ let config;
 let changedAppId;
 // The changes of rows that were sent to the server
 let savedRows;
-// Callbacks that release the rows that are held back, or null to hold back none
+// Callbacks that release the rows that are held back, or an error instead of them, or null to hold back none
 let heldResponses;
 // Errors that are thrown in event listeners
 let errors;
@@ -86,7 +86,10 @@ async function request(method, path, data) {
   const [route, className] = path.split('/');
   // Queries for counts and for the settings of the dashboard are never held back
   if (route === 'classes' && schemas[className] && !data.count && heldResponses) {
-    await new Promise(resolve => heldResponses.push(resolve));
+    const error = await new Promise(resolve => heldResponses.push(resolve));
+    if (error) {
+      throw error;
+    }
   }
   if (route === 'classes' && method === 'PUT') {
     savedRows.push({ [path.split('/')[2]]: data });
@@ -701,6 +704,12 @@ describe('Data browser', () => {
       }
     }
 
+    // Releases a response that is held back as soon as it was requested
+    async function release(index) {
+      await waitFor(() => expect(heldResponses.length).toBeGreaterThan(index));
+      heldResponses[index]();
+    }
+
     it.each([
       ['with', { class: 'Item' }],
       ['without', {}],
@@ -729,7 +738,10 @@ describe('Data browser', () => {
       await waitFor(() => getByText('2 objects'));
     });
 
-    it('are all listed if a filter is removed with the back button while it is loading', async () => {
+    it.each([
+      ['with objects', undefined],
+      ['with an error', new Parse.Error(Parse.Error.INTERNAL_SERVER_ERROR, 'Server error.')],
+    ])('are all listed if a filter is removed with the back button before its response %s arrives', async (_, error) => {
       showRelation({ Router: BrowserRouter });
       await waitFor(() => getByText('3 objects'));
       heldResponses = [];
@@ -740,7 +752,7 @@ describe('Data browser', () => {
       window.history.back();
       await waitFor(() => getByText('3 objects'));
       await waitFor(() => expect(getNames()).toEqual(['A', 'B', 'C']));
-      filtered.forEach(release => release());
+      filtered.forEach(release => release(error));
       await new Promise(resolve => setTimeout(resolve, 50));
 
       expect(getNames()).toEqual(['A', 'B', 'C']);
@@ -755,12 +767,51 @@ describe('Data browser', () => {
       await setMinimum(1);
 
       // The response for the first page arrives before the one for the other page
-      heldResponses[1]();
+      await release(1);
       await waitFor(() => expect(getNames()).toEqual(['B', 'C']));
-      heldResponses[0]();
+      await release(0);
       await new Promise(resolve => setTimeout(resolve, 50));
 
       expect(getNames()).toEqual(['B', 'C']);
+    });
+
+    it('are filtered and counted if they are sorted while the filter is loading', async () => {
+      showRelation();
+      await waitFor(() => getByText('3 objects'));
+      heldResponses = [];
+      await setMinimum(2);
+
+      await click('name');
+      await release(2);
+      await waitFor(() => getByText('1 object'));
+      await release(0);
+      await release(1);
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      expect(getNames()).toEqual(['C']);
+      expect(getByText('1 object')).toBeDefined();
+    });
+
+    it.each([
+      ['the object with the relation', 0],
+      ['the relation', 1],
+    ])('are not shown anymore if a class is opened while %s is loading', async (_, index) => {
+      heldResponses = [];
+      showRelation();
+      if (index > 0) {
+        await release(0);
+      }
+      await waitFor(() => expect(heldResponses).toHaveLength(index + 1));
+
+      await click('Item');
+      await release(index + 1);
+      await waitFor(() => getByText('3 objects • Public Read and Write enabled'));
+      const outdatedResponse = heldResponses[index];
+      heldResponses = null;
+      outdatedResponse();
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      expect(getByText('3 objects • Public Read and Write enabled')).toBeDefined();
     });
 
     it('are replaced by a hint if the relation is empty', async () => {

@@ -533,6 +533,8 @@ class Browser extends DashboardView {
   }
 
   async prefetchData(props, context) {
+    // Requests for the previous view must not change the table anymore
+    const request = ++this.lastRelationRequest;
     const pagination = this.extractPaginationFromQuery(props);
     const { className, entityId, relationName } = props.params;
     const isRelationRoute = entityId && relationName;
@@ -546,6 +548,9 @@ class Browser extends DashboardView {
       const parentObjectQuery = new Parse.Query(className);
       const { useMasterKey } = this.state;
       const parent = await parentObjectQuery.get(entityId, { useMasterKey });
+      if (request !== this.lastRelationRequest) {
+        return;
+      }
       relation = parent.relation(relationName);
     }
     const filters = this.extractFiltersFromQuery(
@@ -1323,7 +1328,7 @@ class Browser extends DashboardView {
   }
 
   async fetchRelation(relation, filters = new List()) {
-    // Only the last request changes the table, because the filters or the page can change meanwhile
+    // Only the last request changes the table, because the filters, order or page can change meanwhile
     const request = ++this.lastRelationRequest;
     try {
       const data = await this.fetchParseData(relation, filters);
@@ -1700,19 +1705,22 @@ class Browser extends DashboardView {
   }
 
   updateOrdering(ordering) {
-    const source = this.state.relation || this.props.params.className;
+    const { relation } = this.state;
+    const { className } = this.props.params;
+    // While the table loads, only the URL has the current filters
+    const filters = this.extractFiltersFromQuery(
+      this.props,
+      relation ? relation.targetClassName : className
+    );
     this.setState(
       {
         ordering: ordering,
         selection: {},
       },
-      () => this.fetchData(source, this.state.filters)
+      () =>
+        relation ? this.fetchRelation(relation, filters) : this.fetchData(className, filters)
     );
-    ColumnPreferences.getColumnSort(
-      ordering,
-      this.context.applicationId,
-      this.props.params.className
-    );
+    ColumnPreferences.getColumnSort(ordering, this.context.applicationId, className);
   }
 
   getRelationURL() {

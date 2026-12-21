@@ -65,7 +65,7 @@ export default async function queryFromFilters(source, filters) {
 
   await primaryQuery.applySchemaConstraints();
   let finalQuery;
-  if (querieslist.length > 0 || filters.length > 0) {
+  if (querieslist.length > 0) {
     finalQuery = Parse.Query.and(...querieslist, primaryQuery);
   } else {
     finalQuery = primaryQuery;
