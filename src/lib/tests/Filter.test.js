@@ -47,11 +47,11 @@ afterEach(() => {
   root.unmount();
 });
 
-// Changes the field of a filter, and returns the value of the filter then
+// Changes the field of a filter, and returns the filters before and after the change
 function changeField(field, constraint, compareTo, newField) {
   let changeFieldOfRow;
-  let filters;
-  const filter = new Map({ class: 'Item', field, constraint, compareTo });
+  let newFilters;
+  const filters = new List([new Map({ class: 'Item', field, constraint, compareTo })]);
   flushSync(() =>
     root.render(
       <CurrentApp.Provider value={{}}>
@@ -59,8 +59,8 @@ function changeField(field, constraint, compareTo, newField) {
           className="Item"
           schema={schema}
           allClasses={schema}
-          filters={new List([filter])}
-          onChange={newFilters => (filters = newFilters)}
+          filters={filters}
+          onChange={changedFilters => (newFilters = changedFilters)}
           renderRow={({ key, onChangeField }) => {
             changeFieldOfRow = onChangeField;
             return <div key={key} />;
@@ -70,13 +70,12 @@ function changeField(field, constraint, compareTo, newField) {
     )
   );
   changeFieldOfRow(newField);
-  return filters.get(0).get('compareTo');
+  return [filters, newFilters];
 }
 
 describe('Filter', () => {
   it.each([
     ['createdAt', 'after', date, 'updatedAt', date],
-    ['createdAt', 'after', date, 'createdAt', date],
     ['createdAt', 'after', encodedDate, 'updatedAt', encodedDate],
     ['createdAt', 'after', relativeDate, 'updatedAt', relativeDate],
     ['name', 'eq', 'a', 'title', 'a'],
@@ -90,7 +89,27 @@ describe('Filter', () => {
     ['name', 'containedIn', ['5'], 'count', [5]],
     ['name', 'containedIn', ['5', 'a'], 'count', []],
     ['name', 'containedIn', '["a"', 'count', '["a"'],
+    // The data browser can't apply a text to a date field
+    ['name', 'containedIn', '["a"', 'createdAt', []],
+    ['createdAt', 'containedIn', ['2020-01-01'], 'updatedAt', ['2020-01-01']],
+    // Parse Server accepts the ID of a pointer in a list
+    ['name', 'containedIn', ['user1'], 'owner', ['user1']],
+    ['owner', 'containedIn', [pointer, null], 'editor', [pointer, null]],
+    ['owner', 'containedIn', [pointer], 'parent', []],
   ])('changes the field %s with %s %j to %s and the value to %j', (field, constraint, compareTo, newField, value) => {
-    expect(changeField(field, constraint, compareTo, newField)).toEqual(value);
+    const [, filters] = changeField(field, constraint, compareTo, newField);
+
+    expect(filters.get(0).toObject()).toEqual({ class: 'Item', field: newField, constraint, compareTo: value });
+  });
+
+  // The data browser changes the field to the same field if its input is only left
+  it.each([
+    ['createdAt', 'after', date],
+    ['createdAt', 'containedIn', ['2020-01-01']],
+    ['owner', 'eq', 'user1'],
+  ])('does not change the filter %s with %s %j if the field stays the same', (field, constraint, compareTo) => {
+    const [filters, newFilters] = changeField(field, constraint, compareTo, field);
+
+    expect(newFilters).toBe(filters);
   });
 });

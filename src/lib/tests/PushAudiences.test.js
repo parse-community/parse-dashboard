@@ -57,6 +57,8 @@ let counts;
 let pending = 0;
 // Callbacks that release the counts that are held back, or null to hold back none
 let heldCounts;
+// Whether the server refuses to count the devices
+let isCountRejected;
 // Errors that are thrown while the page renders
 let errors;
 
@@ -92,6 +94,9 @@ async function answer(method, path, data) {
     counts.push(data.where);
     if (heldCounts) {
       await new Promise(resolve => heldCounts.push(resolve));
+    }
+    if (isCountRejected) {
+      throw new Parse.Error(Parse.Error.INVALID_QUERY, 'Regular expression is invalid.');
     }
     return { results: [], count: sizes[data.where.appVersion] ?? size };
   }
@@ -209,6 +214,7 @@ beforeEach(() => {
   pushes = [];
   counts = [];
   heldCounts = null;
+  isCountRejected = false;
   errors = [];
   window.addEventListener('error', handleError);
   // The stores are kept between tests, so that every test needs its own app
@@ -272,6 +278,15 @@ describe('Push audiences', () => {
       'objectId is any of a, b, or c',
     ],
     [
+      'badge',
+      'contained in',
+      ['["5"]', '[true]'],
+      '[5,null]',
+      { badge: { $in: [5, null] } },
+      'badge is either 5 or null',
+    ],
+    ['user', 'contained in', ['[5]'], '["user1"]', { user: { $in: ['user1'] } }, 'user is user1'],
+    [
       'settings',
       'key exists',
       [],
@@ -328,7 +343,7 @@ describe('Push audiences', () => {
     ['objectId', 'equals', 'a', 'user', '', undefined],
     ['objectId', 'contained in', '["a"]', 'appVersion', '["a"]', { appVersion: { $in: ['a'] } }],
     ['objectId', 'contained in', '["5"]', 'badge', '[5]', { badge: { $in: [5] } }],
-    ['objectId', 'contained in', '["a"', 'lastSeen', '["a"', undefined],
+    ['objectId', 'contained in', '["a"', 'lastSeen', '[]', undefined],
   ])('keeps the value of the condition %s %s %s if the field %s can have it', async (...args) => {
     const [field, constraint, value, newField, newValue, query] = args;
     await openDialog();
@@ -377,6 +392,21 @@ describe('Push audiences', () => {
     await waitForAnswers();
 
     expect(getAudienceSize()).toBe(`${sizes['1.0']}`);
+  });
+
+  it('shows no size if the devices can not be counted', async () => {
+    await openDialog();
+    const condition = await addCondition('appVersion', 'matches regex');
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    isCountRejected = true;
+    await enterValue(condition, '(');
+    await waitForAnswers();
+    expect(getAudienceSize()).toBe('-');
+
+    isCountRejected = false;
+    await enterValue(condition, '(1)');
+    await waitForAnswers();
+    expect(getAudienceSize()).toBe(`${size}`);
   });
 
   it('offers no condition for the device type, which is selected as a platform', async () => {

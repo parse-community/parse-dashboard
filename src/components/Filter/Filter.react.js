@@ -34,49 +34,40 @@ function changeClass(schema, filters, index, newClassName) {
   return filters.set(index, newFilter);
 }
 
-// Whether a filter for a field of the type can have the value
-function canHaveValue(type, targetClass, value) {
-  switch (type) {
-    case 'Number':
-      return typeof value === 'number';
-    case 'Boolean':
-      return typeof value === 'boolean';
-    case 'Date':
-      return value instanceof Date || ['Date', 'RelativeDate'].includes(value?.__type);
-    case 'Pointer':
-      return value?.__type === 'Pointer' && value.className === targetClass;
-    default:
-      return typeof value === 'string';
-  }
-}
-
-// The value for a field of the type, with a numeric text as number, or undefined if the field can't have the value
-function convertValue(type, targetClass, value) {
-  const text = typeof value === 'string' ? value.trim() : '';
-  if (type === 'Number' && text && validateNumeric(text) && !isNaN(text)) {
-    return Number(text);
-  }
-  return canHaveValue(type, targetClass, value) ? value : undefined;
+// The value for a field of the type, which is a number for a numeric text of a number field
+function convertValue(type, value) {
+  const text = type === 'Number' && typeof value === 'string' ? value.trim() : '';
+  return text && validateNumeric(text) && !isNaN(text) ? Number(text) : value;
 }
 
 // The value of a filter after its field is changed, which is kept if the new field can have it
-function getKeptValue({ type, targetClass }, constraint, value) {
+function getKeptValue(oldField, field, constraint, value) {
   if (constraint === 'containedIn') {
-    // A text is a list that is not complete yet
+    // A text is a list that is not complete yet, which can't be applied to a date field
     if (!Array.isArray(value)) {
-      return typeof value === 'string' ? value : [];
+      return typeof value === 'string' && field.type !== 'Date' ? value : [];
     }
-    const items = value.map(item => (item === null ? item : convertValue(type, targetClass, item)));
-    return items.includes(undefined) ? [] : items;
+    if (oldField?.type === field.type && oldField.targetClass === field.targetClass) {
+      return value;
+    }
+    const items = value.map(item => convertValue(field.type, item));
+    return items.every(item => Filters.canListHaveItem(field, item)) ? items : [];
   }
-  const valueType = Filters.Constraints[constraint].field || type;
-  return convertValue(valueType, targetClass, value) ?? Filters.DefaultComparisons[valueType];
+  const type = Filters.Constraints[constraint].field || field.type;
+  const converted = convertValue(type, value);
+  return Filters.canHaveValue({ ...field, type }, converted)
+    ? converted
+    : Filters.DefaultComparisons[type];
 }
 
 function changeField(schema, currentClassName, filters, index, newField) {
+  const current = filters.get(index);
+  // The data browser also calls this if its field input is left without a change
+  if (newField === current.get('field')) {
+    return filters;
+  }
   const newFieldSchema = schema[currentClassName][newField];
   const allowedConstraints = Filters.FieldConstraints[newFieldSchema.type];
-  const current = filters.get(index);
   const useExisting = allowedConstraints.includes(current.get('constraint'));
   const constraint = useExisting ? current.get('constraint') : allowedConstraints[0];
   const newFilter = new Map({
@@ -84,7 +75,12 @@ function changeField(schema, currentClassName, filters, index, newField) {
     field: newField,
     constraint,
     compareTo: useExisting
-      ? getKeptValue(newFieldSchema, constraint, current.get('compareTo'))
+      ? getKeptValue(
+        schema[currentClassName][current.get('field')],
+        newFieldSchema,
+        constraint,
+        current.get('compareTo')
+      )
       : Filters.DefaultComparisons[newFieldSchema.type],
     modifiers: useExisting ? current.get('modifiers') : undefined,
   });

@@ -67,7 +67,12 @@ const isComplete = (filter, schema) => {
     return true;
   }
   if (name === 'containedIn') {
-    return Array.isArray(compareTo) && compareTo.length > 0;
+    const field = schema[filter.get('field')];
+    return (
+      Array.isArray(compareTo) &&
+      compareTo.length > 0 &&
+      compareTo.every(item => Filters.canListHaveItem(field, item))
+    );
   }
   switch (constraint.field || schema[filter.get('field')].type) {
     case 'Object':
@@ -172,33 +177,35 @@ export default class PushAudienceDialog extends React.Component {
     }
     this.setState({ audienceSize: undefined });
 
-    let query = {};
-    const parseQuery = await queryFromFilters(INSTALLATION_CLASS, this.state.filters);
-    if (this.sizeRequest !== request) {
-      return;
-    }
-
-    if (parseQuery && parseQuery.toJSON()) {
-      query = parseQuery.toJSON().where || {};
-    }
-    query.deviceType = { $in: this.state.platforms };
-    const { xhr, promise } = this.context.fetchPushSubscriberCount(
-      PushConstants.NEW_SEGMENT_ID,
-      query
-    );
-    if (this.xhrHandle) {
-      //cancel existing xhr - prevent from stacking
-      this.xhrHandle.abort();
-    }
-    this.xhrHandle = xhr;
-    promise.then(({ approximate, count }) => {
-      if (this.sizeRequest === request) {
-        this.setState({
-          approximate,
-          audienceSize: count,
-        });
+    // The size is null if the devices can't be counted
+    let size = { approximate: false, count: null };
+    try {
+      let query = {};
+      const parseQuery = await queryFromFilters(INSTALLATION_CLASS, this.state.filters);
+      if (this.sizeRequest !== request) {
+        return;
       }
-    });
+
+      if (parseQuery && parseQuery.toJSON()) {
+        query = parseQuery.toJSON().where || {};
+      }
+      query.deviceType = { $in: this.state.platforms };
+      const { xhr, promise } = this.context.fetchPushSubscriberCount(
+        PushConstants.NEW_SEGMENT_ID,
+        query
+      );
+      if (this.xhrHandle) {
+        //cancel existing xhr - prevent from stacking
+        this.xhrHandle.abort();
+      }
+      this.xhrHandle = xhr;
+      size = await promise;
+    } catch (error) {
+      console.error('Error counting the devices of an audience:', error);
+    }
+    if (this.sizeRequest === request) {
+      this.setState({ approximate: size.approximate, audienceSize: size.count });
+    }
   }
 
   // The fields of a condition, without the device type, which is selected as a platform
@@ -253,9 +260,10 @@ export default class PushAudienceDialog extends React.Component {
       </MultiSelect>
     );
     const nonEmptyConditions = this.state.filters.size !== 0 ? true : false;
-    const audienceSize = this.hasCompleteConditions()
-      ? PushUtils.formatCountDetails(this.state.audienceSize, this.state.approximate)
-      : '-';
+    const audienceSize =
+      this.hasCompleteConditions() && this.state.audienceSize !== null
+        ? PushUtils.formatCountDetails(this.state.audienceSize, this.state.approximate)
+        : '-';
     const customFooter = (
       <div className={styles.footer}>
         {AUDIENCE_SIZE_FETCHING_ENABLED ? (

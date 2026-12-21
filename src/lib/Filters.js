@@ -230,6 +230,31 @@ export const DefaultComparisons = {
   Date: Parse._encode(new Date()),
 };
 
+// Whether a filter for a field of the type can have the value
+export function canHaveValue({ type, targetClass }, value) {
+  switch (type) {
+    case 'Number':
+      return typeof value === 'number';
+    case 'Boolean':
+      return typeof value === 'boolean';
+    case 'Date':
+      return value instanceof Date || ['Date', 'RelativeDate'].includes(value?.__type);
+    case 'Pointer':
+      return value?.__type === 'Pointer' && value.className === targetClass;
+    default:
+      return typeof value === 'string';
+  }
+}
+
+// Whether the list of a `containedIn` filter for the field can have the item, which can also be the ID of a pointer
+export function canListHaveItem(field, item) {
+  return (
+    item === null ||
+    (field.type === 'Pointer' && typeof item === 'string') ||
+    canHaveValue(field, item)
+  );
+}
+
 // Given a class schema and an array of current filters, this returns the remaining available filters
 //   schema is a map of objects - column name -> {type string, targetClass string}
 //   currentFilters is an immutable List of filters, Maps of the form { column: string, constraint: string, ... }
