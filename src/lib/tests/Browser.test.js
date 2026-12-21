@@ -873,6 +873,27 @@ describe('Data browser', () => {
       expect(getByText('\'similar\' on idA')).toBeDefined();
     });
 
+    it('stay after going back from a filter that was applied twice', async () => {
+      showRelation({ Router: BrowserRouter });
+      await waitFor(() => getByText('3 objects'));
+      await setMinimum(1);
+      await waitFor(() => getByText('2 objects'));
+      const url = getUrl();
+      const { length } = window.history;
+      await click('Filtered');
+      await click('Apply');
+      await waitFor(() => expect(window.history).toHaveLength(length + 1));
+      // The filter is loaded again before going back
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      window.history.back();
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      expect(getUrl()).toBe(url);
+      expect(getByText('\'items\' on other1')).toBeDefined();
+      expect(getNames()).toEqual(['B', 'C']);
+    });
+
     it('are filtered by the filter in the URL after a refresh while the filter is loading', async () => {
       showRelation({ Router: BrowserRouter });
       await waitFor(() => getByText('3 objects'));
