@@ -873,6 +873,52 @@ describe('Data browser', () => {
       expect(getByText('\'similar\' on idA')).toBeDefined();
     });
 
+    it.each(['Refresh', 'name'])(
+      'are the ones of the URL after going back to another relation and clicking %s while it is loading',
+      async text => {
+        schemas.Item.fields.similar = { type: 'Relation', targetClass: 'Item' };
+        rows.forEach(row => (row.similar = { __type: 'Relation', className: 'Item' }));
+        relations['idA.similar'] = ['idB'];
+        showRelation({ Router: BrowserRouter });
+        await waitFor(() => expect(getNames()).toEqual(['A', 'B', 'C']));
+        clickArrow('View relation', 'A');
+        await waitFor(() => expect(getNames()).toEqual(['B']));
+        heldResponses = [];
+
+        window.history.back();
+        // The object with the relation of the URL is loading
+        await waitFor(() => expect(heldResponses).toHaveLength(1));
+        await click(text);
+        const held = heldResponses;
+        heldResponses = null;
+        held.forEach(release => release());
+
+        await waitFor(() => expect(getNames()).toEqual(['A', 'B', 'C']));
+        expect(getByText('\'items\' on other1')).toBeDefined();
+        if (text === 'name') {
+          const { calls } = Parse.CoreManager.getRESTController().request.mock;
+          const [, , query] = calls.filter(([, path, data]) => path === 'classes/Item' && !data.count).pop();
+          expect(query.order).toMatch(/^-?name$/);
+        }
+      }
+    );
+
+    it('are not shown anymore if the object with the relation of the URL is gone after going back', async () => {
+      schemas.Item.fields.similar = { type: 'Relation', targetClass: 'Item' };
+      rows.forEach(row => (row.similar = { __type: 'Relation', className: 'Item' }));
+      relations['idA.similar'] = ['idB'];
+      showRelation({ Router: BrowserRouter });
+      await waitFor(() => expect(getNames()).toEqual(['A', 'B', 'C']));
+      clickArrow('View relation', 'A');
+      await waitFor(() => expect(getNames()).toEqual(['B']));
+      isRejected = true;
+
+      window.history.back();
+
+      await waitFor(() => getByText('Server error.'));
+      expect(container.querySelectorAll('.tableRow')).toHaveLength(0);
+    });
+
     it('stay after going back from a filter that was applied twice', async () => {
       showRelation({ Router: BrowserRouter });
       await waitFor(() => getByText('3 objects'));
