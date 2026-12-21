@@ -1,3 +1,10 @@
+## [10.0.1-alpha.27](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.26...10.0.1-alpha.27) (2026-12-21)
+
+
+### Bug Fixes
+
+* Filter condition is ignored if another condition is set for the same field ([#3588](https://github.com/parse-community/parse-dashboard/issues/3588)) ([c6102a1](https://github.com/parse-community/parse-dashboard/commit/c6102a10fee587e394b3131ea4974542955d8ed9))
+
 ## [10.0.1-alpha.26](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.25...10.0.1-alpha.26) (2026-12-21)
 
 
