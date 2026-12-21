@@ -415,7 +415,8 @@ class Browser extends DashboardView {
       this.props.params?.relationName !== nextProps.params?.relationName
     ) {
       if (this.props.params.appId !== nextProps.params.appId || !this.props.params.className) {
-        this.setState({ counts: {} });
+        // The objects of the previous app must not stay, because they could be changed or deleted
+        this.setState({ counts: {}, relation: null, data: null });
         Parse.Object._clearAllState();
 
         nextProps.schema
@@ -538,7 +539,8 @@ class Browser extends DashboardView {
     const query = new URLSearchParams(props.location.search);
     const isEditFilterMode = query.get('editFilter') === 'true';
 
-    let relation = this.state.relation;
+    // The relation of another app isn't the one of the URL, also with the same IDs
+    let relation = props.params.appId === this.props.params.appId ? this.state.relation : null;
     if (isRelationRoute && !this.isRelationOfURL(relation, props)) {
       const parentObjectQuery = new Parse.Query(className);
       const { useMasterKey } = this.state;

@@ -888,6 +888,8 @@ describe('Data browser', () => {
         window.history.back();
         // The object with the relation of the URL is loading
         await waitFor(() => expect(heldResponses).toHaveLength(1));
+        const { calls } = Parse.CoreManager.getRESTController().request.mock;
+        const requestCount = calls.length;
         await click(text);
         const held = heldResponses;
         heldResponses = null;
@@ -896,9 +898,9 @@ describe('Data browser', () => {
         await waitFor(() => expect(getNames()).toEqual(['A', 'B', 'C']));
         expect(getByText('\'items\' on other1')).toBeDefined();
         if (text === 'name') {
-          const { calls } = Parse.CoreManager.getRESTController().request.mock;
-          const [, , query] = calls.filter(([, path, data]) => path === 'classes/Item' && !data.count).pop();
-          expect(query.order).toMatch(/^-?name$/);
+          // The relation of the URL is loaded in the new order
+          const queries = calls.slice(requestCount).filter(([, path, data]) => path === 'classes/Item' && !data.count);
+          expect(queries.some(([, , data]) => /^-?name$/.test(data.order))).toBe(true);
         }
       }
     );
@@ -917,6 +919,28 @@ describe('Data browser', () => {
 
       await waitFor(() => getByText('Server error.'));
       expect(container.querySelectorAll('.tableRow')).toHaveLength(0);
+    });
+
+    it('are loaded again for another app with the same IDs', async () => {
+      const getParentLoads = () =>
+        Parse.CoreManager.getRESTController().request.mock.calls.filter(
+          ([, path, data]) => path === 'classes/Other' && data.where?.objectId === 'other1'
+        ).length;
+      showRelation({ Router: BrowserRouter });
+      await waitFor(() => expect(getNames()).toEqual(['A', 'B', 'C']));
+      expect(getParentLoads()).toBe(1);
+
+      heldResponses = [];
+      window.history.pushState(null, '', '/apps/App2/browser/Other/other1/items');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+
+      await waitFor(() => expect(getParentLoads()).toBe(2));
+      // The objects of the previous app are not shown while the relation of the URL loads
+      expect(getNames()).toEqual([]);
+      const held = heldResponses;
+      heldResponses = null;
+      held.forEach(release => release());
+      await waitFor(() => expect(getNames()).toEqual(['A', 'B', 'C']));
     });
 
     it('stay after going back from a filter that was applied twice', async () => {
