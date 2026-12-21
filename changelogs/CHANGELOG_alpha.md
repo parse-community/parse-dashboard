@@ -1,3 +1,10 @@
+## [10.0.1-alpha.30](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.29...10.0.1-alpha.30) (2026-12-21)
+
+
+### Bug Fixes
+
+* Going back in the browser history shows wrong objects in the view of a relation ([#3595](https://github.com/parse-community/parse-dashboard/issues/3595)) ([8ef3efb](https://github.com/parse-community/parse-dashboard/commit/8ef3efbe5ce8d325991a4337588f29a9879b47a6))
+
 ## [10.0.1-alpha.29](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.28...10.0.1-alpha.29) (2026-12-21)
 
 
