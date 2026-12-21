@@ -1061,6 +1061,16 @@ describe('Data browser', () => {
       expect(JSON.stringify(getRequests('classes/Item', start)[0].where)).toContain('"$relatedTo"');
     });
 
+    it('are estimated with all objects of the relation for an export of all rows, also with a filter', async () => {
+      showRelation({ filter: { class: 'Item', field: 'count', constraint: 'gt', compareTo: 1 } });
+      await waitFor(() => getByText('2 objects'));
+
+      await click('Data');
+      await click('Export all rows');
+
+      await waitFor(() => expect(document.querySelector('[data-modal]')?.textContent).toContain('Estimated row count: 3'));
+    });
+
     it('have their filters saved and deleted for their class', async () => {
       showRelation({ filter: { class: 'Item', field: 'count', constraint: 'gt', compareTo: 1 } });
       await waitFor(() => getByText('2 objects'));

@@ -2420,9 +2420,16 @@ class Browser extends DashboardView {
     }
   }
 
-  showExportSelectedRowsDialog(rows) {
+  async showExportSelectedRowsDialog(rows) {
+    const { relation, filters } = this.state;
+    let exportCount;
+    if (rows['*'] && relation && filters.size > 0) {
+      // The count of a filtered relation is the number of matching objects, but all of its objects are exported
+      exportCount = await this.fetchRelationCount(relation).catch(() => undefined);
+    }
     this.setState({
       rowsToExport: rows,
+      exportCount,
     });
   }
 
@@ -3396,7 +3403,11 @@ class Browser extends DashboardView {
         <ExportSelectedRowsDialog
           className={className}
           selection={this.state.rowsToExport}
-          count={this.state.relation ? this.state.relationCount : this.state.counts[className]}
+          count={
+            this.state.relation
+              ? this.state.exportCount ?? this.state.relationCount
+              : this.state.counts[className]
+          }
           data={this.state.data}
           onCancel={this.cancelExportSelectedRows}
           onConfirm={(type, indentation) =>
