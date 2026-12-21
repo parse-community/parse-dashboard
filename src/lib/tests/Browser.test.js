@@ -509,6 +509,95 @@ describe('Data browser', () => {
     });
   });
 
+  describe('the pointers in an array', () => {
+    const pointer = objectId => ({ __type: 'Pointer', className: 'Other', objectId });
+    // The page and the filters of the object other2
+    const target = ['/apps/App/browser/Other', [{ field: 'objectId', constraint: 'eq', compareTo: 'other2' }]];
+
+    function showArray(array) {
+      schemas.Item.fields.list = { type: 'Array' };
+      rows[0].list = array;
+      window.history.pushState(null, '', '/apps/App/browser/Item');
+      return renderBrowser({ Router: BrowserRouter });
+    }
+
+    // The arrow of the pill of the object
+    const getArrow = objectId => getByText(objectId).nextElementSibling;
+
+    // The page and the filters of the URL
+    function getPage(url) {
+      const { pathname, searchParams } = new URL(url, window.location.origin);
+      return [pathname, JSON.parse(searchParams.get('filters'))];
+    }
+
+    it.each([
+      [[pointer('other1'), pointer('other2')]],
+      [['text', pointer('other2')]],
+      [[pointer('other2'), 'text']],
+    ])('lead to their object in the array %j', async array => {
+      await showArray(array);
+
+      dispatchMouseEvent(getArrow('other2'), 'click');
+
+      await waitFor(() => expect(getPage(window.location.href)).toEqual(target));
+      expect(errors).toEqual([]);
+    });
+
+    it('lead to their object in a new tab after a click with the command key', async () => {
+      const open = jest.spyOn(window, 'open').mockImplementation(() => null);
+      await showArray([pointer('other1'), pointer('other2')]);
+      const page = window.location.href;
+
+      dispatchMouseEvent(getArrow('other2'), 'click', { metaKey: true });
+
+      expect(open).toHaveBeenCalledTimes(1);
+      expect([...getPage(open.mock.lastCall[0]), open.mock.lastCall[1]]).toEqual([...target, '_blank']);
+      expect(window.location.href).toBe(page);
+    });
+
+    it('close an open menu after a click with the command key', async () => {
+      jest.spyOn(window, 'open').mockImplementation(() => null);
+      await showArray([pointer('other1'), pointer('other2')]);
+      await click('Security');
+      await waitFor(() => getByText('Class Level Permissions'));
+      // The menu closes on a click outside of it from the next task on
+      await new Promise(resolve => setTimeout(resolve));
+
+      dispatchMouseEvent(getArrow('other2'), 'click', { metaKey: true });
+
+      await waitFor(() => expect(() => getByText('Class Level Permissions')).toThrow());
+    });
+
+    it('are shown with the other values of the array', async () => {
+      await showArray(['text', pointer('other1'), null, { key: 'value' }]);
+
+      const cell = getByText('other1').closest('.cell');
+      expect([...cell.querySelectorAll('li')].map(item => item.textContent)).toEqual([
+        '"text"',
+        'other1',
+        'null',
+        '{"key":"value"}',
+      ]);
+    });
+
+    it('are copied as the JSON of the array', async () => {
+      const array = [pointer('other1'), 'text'];
+      await showArray(array);
+      dispatchMouseEvent(getByText('other1').closest('.cell'), 'click');
+
+      pressKey(67, { metaKey: true });
+
+      expect(copy.mock.lastCall[0]).toBe(JSON.stringify(array));
+    });
+
+    it.each(['text', 1.5, { key: 'value' }])('are not looked for in the value %j that is not an array', async value => {
+      await showArray(value);
+
+      getByText(JSON.stringify(value));
+      expect(errors).toEqual([]);
+    });
+  });
+
   it('copies the selected range of cells after a right-click', async () => {
     await renderBrowser();
     await click('A');

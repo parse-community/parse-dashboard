@@ -16,9 +16,14 @@ const Pill = ({
   fileDownloadLink,
   followClick = false,
   shrinkablePill = false,
+  fitContent = false,
 }) => (
   <span
-    className={[styles.pill, !followClick && onClick ? styles.action : void 0].join(' ')}
+    className={[
+      styles.pill,
+      !followClick && onClick ? styles.action : void 0,
+      fitContent ? styles.fitContent : void 0,
+    ].join(' ')}
     onClick={!followClick && onClick ? onClick : null}
   >
     <span
