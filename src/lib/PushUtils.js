@@ -28,8 +28,11 @@ const pointerToReadbleValue = value => {
  * @return {String}
  */
 const objectToReadable = value => {
-  if (value === undefined || value === null) {
+  if (value === undefined) {
     return '';
+  }
+  if (value === null) {
+    return 'null';
   }
 
   const typeValue = value['__type'];
@@ -49,7 +52,7 @@ const objectToReadable = value => {
       }
       break;
     default:
-      res = String(value);
+      res = typeof value === 'object' ? JSON.stringify(value) : String(value);
       break;
   }
   return res;
@@ -77,6 +80,9 @@ const humanizedList = (value, inclusive, all) => {
   let prefix = '';
   let res = '';
   switch (value.length) {
+    case 0:
+      res = '[]';
+      break;
     case 1:
       res = objectToReadable(value[0]);
       break;
@@ -171,6 +177,14 @@ const formatStructure = (key, constraints, schema) => {
   return rows;
 };
 
+// Whether a constraint is the value of a field, unlike operators like `$gt` or the list of queries of `$or`
+const isFieldValue = (key, constraints) =>
+  constraints === null ||
+  (Array.isArray(constraints)
+    ? !key.startsWith('$')
+    : constraints.constructor === Object &&
+      !Object.keys(constraints).some(name => name.startsWith('$')));
+
 /**
  * Result is 3 components for each constraint, like this: [["key", "descriptor", "value"]]
  * This is 3 different components so that separate formatting can be
@@ -183,9 +197,8 @@ const formatStructure = (key, constraints, schema) => {
  */
 export function formatConstraint(key, constraints, schema) {
   let rows = [];
-  if (constraints === null || (Array.isArray(constraints) && !key.startsWith('$'))) {
-    // The value of a field, unlike the list of queries of an operator like `$or`
-    rows.push([[key, 'is', JSON.stringify(constraints)]]);
+  if (isFieldValue(key, constraints)) {
+    rows.push([[key, 'is', objectToReadable(constraints)]]);
   } else if (constraints.constructor === Object) {
     rows.push(formatStructure(key, constraints, schema));
   } else if (constraints.constructor === Array) {

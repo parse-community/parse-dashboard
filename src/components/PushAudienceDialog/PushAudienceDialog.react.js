@@ -165,12 +165,18 @@ export default class PushAudienceDialog extends React.Component {
       //so we don't break the PIG demo
       return;
     }
+    // Only the size for the current conditions is shown
+    const request = (this.sizeRequest = {});
     if (!this.hasCompleteConditions()) {
       return;
     }
+    this.setState({ audienceSize: undefined });
 
     let query = {};
     const parseQuery = await queryFromFilters(INSTALLATION_CLASS, this.state.filters);
+    if (this.sizeRequest !== request) {
+      return;
+    }
 
     if (parseQuery && parseQuery.toJSON()) {
       query = parseQuery.toJSON().where || {};
@@ -186,10 +192,12 @@ export default class PushAudienceDialog extends React.Component {
     }
     this.xhrHandle = xhr;
     promise.then(({ approximate, count }) => {
-      this.setState({
-        approximate,
-        audienceSize: count,
-      });
+      if (this.sizeRequest === request) {
+        this.setState({
+          approximate,
+          audienceSize: count,
+        });
+      }
     });
   }
 

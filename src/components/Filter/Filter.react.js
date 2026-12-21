@@ -10,6 +10,7 @@ import { List, Map } from 'immutable';
 import PropTypes from 'lib/PropTypes';
 import React, { useState } from 'react';
 import stringCompare from 'lib/stringCompare';
+import validateNumeric from 'lib/validateNumeric';
 import { CurrentApp } from 'context/currentApp';
 
 function changeClass(schema, filters, index, newClassName) {
@@ -41,7 +42,7 @@ function canHaveValue(type, targetClass, value) {
     case 'Boolean':
       return typeof value === 'boolean';
     case 'Date':
-      return value?.__type === 'Date';
+      return value instanceof Date || ['Date', 'RelativeDate'].includes(value?.__type);
     case 'Pointer':
       return value?.__type === 'Pointer' && value.className === targetClass;
     default:
@@ -49,16 +50,27 @@ function canHaveValue(type, targetClass, value) {
   }
 }
 
+// The value for a field of the type, with a numeric text as number, or undefined if the field can't have the value
+function convertValue(type, targetClass, value) {
+  const text = typeof value === 'string' ? value.trim() : '';
+  if (type === 'Number' && text && validateNumeric(text) && !isNaN(text)) {
+    return Number(text);
+  }
+  return canHaveValue(type, targetClass, value) ? value : undefined;
+}
+
 // The value of a filter after its field is changed, which is kept if the new field can have it
 function getKeptValue({ type, targetClass }, constraint, value) {
   if (constraint === 'containedIn') {
-    return Array.isArray(value) ? value : [];
+    // A text is a list that is not complete yet
+    if (!Array.isArray(value)) {
+      return typeof value === 'string' ? value : [];
+    }
+    const items = value.map(item => (item === null ? item : convertValue(type, targetClass, item)));
+    return items.includes(undefined) ? [] : items;
   }
   const valueType = Filters.Constraints[constraint].field || type;
-  if (valueType === 'Number' && typeof value === 'string' && value.trim() && !isNaN(value)) {
-    return Number(value);
-  }
-  return canHaveValue(valueType, targetClass, value) ? value : Filters.DefaultComparisons[valueType];
+  return convertValue(valueType, targetClass, value) ?? Filters.DefaultComparisons[valueType];
 }
 
 function changeField(schema, currentClassName, filters, index, newField) {

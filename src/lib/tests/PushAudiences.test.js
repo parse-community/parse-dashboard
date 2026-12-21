@@ -40,6 +40,10 @@ const installationSchema = {
 };
 // The query of an audience with only iOS devices
 const iosQuery = { deviceType: { $in: ['ios'] } };
+const userPointer = { __type: 'Pointer', className: '_User', objectId: 'user1' };
+// The number of devices by their app version, and of all devices
+const sizes = { 1: 7, '1.0': 2 };
+const size = 3;
 
 let container;
 let root;
@@ -51,6 +55,8 @@ let pushes;
 let counts;
 // The number of requests that are not answered yet, also of the previous tests
 let pending = 0;
+// Callbacks that release the counts that are held back, or null to hold back none
+let heldCounts;
 // Errors that are thrown while the page renders
 let errors;
 
@@ -62,8 +68,15 @@ function handleError(event) {
 // Answers the requests of the Parse SDK like Parse Server does
 async function request(method, path, data) {
   pending++;
-  await new Promise(resolve => setTimeout(resolve));
-  pending--;
+  try {
+    await new Promise(resolve => setTimeout(resolve));
+    return await answer(method, path, data);
+  } finally {
+    pending--;
+  }
+}
+
+async function answer(method, path, data) {
   // The SDK asks for the schemas with a slash at the end
   const route = path.split('?')[0].replace(/\/$/, '');
   if (route === 'schemas') {
@@ -77,7 +90,10 @@ async function request(method, path, data) {
   }
   if (route === 'classes/_Installation') {
     counts.push(data.where);
-    return { results: [], count: 3 };
+    if (heldCounts) {
+      await new Promise(resolve => heldCounts.push(resolve));
+    }
+    return { results: [], count: sizes[data.where.appVersion] ?? size };
   }
   if (route === 'push') {
     pushes.push(data);
@@ -192,6 +208,7 @@ beforeEach(() => {
   audiences = [];
   pushes = [];
   counts = [];
+  heldCounts = null;
   errors = [];
   window.addEventListener('error', handleError);
   // The stores are kept between tests, so that every test needs its own app
@@ -220,6 +237,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  heldCounts?.forEach(release => release());
   root.unmount();
   container.remove();
   window.removeEventListener('error', handleError);
@@ -244,6 +262,7 @@ describe('Push audiences', () => {
     ['objectId', 'exists', [], undefined, { objectId: { $exists: true } }, 'objectId is set'],
     ['appVersion', 'equals', [], '1.0', { appVersion: '1.0' }, 'appVersion is 1.0'],
     ['badge', 'greater than', [], '5', { badge: { $gt: 5 } }, 'badge is greater than 5'],
+    ['user', 'equals', [], 'user1', { user: userPointer }, 'user is _User:user1'],
     [
       'objectId',
       'contained in',
@@ -292,7 +311,7 @@ describe('Push audiences', () => {
     }
     await waitForAnswers();
     expect(counts.at(-1)).toEqual({ ...query, ...iosQuery });
-    expect(getAudienceSize()).toBe('3');
+    expect(getAudienceSize()).toBe(`${sizes[value] ?? size}`);
 
     await click('Use this audience');
 
@@ -308,7 +327,8 @@ describe('Push audiences', () => {
     ['objectId', 'equals', 'a', 'badge', '', undefined],
     ['objectId', 'equals', 'a', 'user', '', undefined],
     ['objectId', 'contained in', '["a"]', 'appVersion', '["a"]', { appVersion: { $in: ['a'] } }],
-    ['objectId', 'contained in', '["a"', 'lastSeen', '[]', undefined],
+    ['objectId', 'contained in', '["5"]', 'badge', '[5]', { badge: { $in: [5] } }],
+    ['objectId', 'contained in', '["a"', 'lastSeen', '["a"', undefined],
   ])('keeps the value of the condition %s %s %s if the field %s can have it', async (...args) => {
     const [field, constraint, value, newField, newValue, query] = args;
     await openDialog();
@@ -337,6 +357,26 @@ describe('Push audiences', () => {
 
     const query = { appVersion: { $regex: '^a', $options: 'i' }, ...iosQuery };
     await waitFor(() => expect(audiences).toEqual([{ name: 'Fans', query }]));
+  });
+
+  it('shows the size for the last value, also if the size for an earlier value arrives later', async () => {
+    await openDialog();
+    const condition = await addCondition('appVersion', 'equals');
+    await waitForAnswers();
+    heldCounts = [];
+    await enterValue(condition, '1');
+    await waitFor(() => expect(heldCounts).toHaveLength(1));
+    await enterValue(condition, '1.0');
+    await waitFor(() => expect(heldCounts).toHaveLength(2));
+    // The size of the previous conditions is not shown while the size is counted
+    expect(getAudienceSize()).toBe('');
+
+    heldCounts[1]();
+    await waitFor(() => expect(getAudienceSize()).toBe(`${sizes['1.0']}`));
+    heldCounts[0]();
+    await waitForAnswers();
+
+    expect(getAudienceSize()).toBe(`${sizes['1.0']}`);
   });
 
   it('offers no condition for the device type, which is selected as a platform', async () => {
@@ -409,6 +449,11 @@ describe('The description of an audience', () => {
     [{ version: { $all: ['1', '2'] } }, 'version is both 1 and 2'],
     [{ tags: { $all: ['1', '2', '3'] } }, 'tags contains all of 1, 2, and 3'],
     [{ version: { $in: '1' } }, 'version constraint is malformed ($in operator requires an array)'],
+    [{ version: { $in: ['1', null] } }, 'version is either 1 or null'],
+    [{ tags: { $in: [] } }, 'tags contains []'],
+    [{ 'settings.theme': { $ne: null } }, 'settings.theme is not null'],
+    [{ 'settings.theme': { dark: true } }, 'settings.theme is {"dark":true}'],
+    [{ 'settings.theme': {} }, 'settings.theme is {}'],
   ])('describes the query %j', (query, description) => {
     const schema = { version: { type: 'String' }, tags: { type: 'Array' } };
 
