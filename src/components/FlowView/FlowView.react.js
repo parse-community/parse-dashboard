@@ -16,7 +16,7 @@ export default class FlowView extends React.Component {
     super();
 
     this.state = {
-      changes: props.initialChanges || {},
+      changes: { ...props.initialChanges },
       saveState: SaveButton.States.WAITING,
       saveError: '',
     };
@@ -67,7 +67,7 @@ export default class FlowView extends React.Component {
       this.setState({
         saveState: SaveButton.States.WAITING,
         saveError: '',
-        changes: this.props.initialChanges || {},
+        changes: { ...this.props.initialChanges },
       });
     }
   }
@@ -76,6 +76,7 @@ export default class FlowView extends React.Component {
     const {
       inProgressText,
       submitText,
+      succeededText,
       showFooter = () => true,
       footerContents,
       defaultFooterMessage,
@@ -126,6 +127,7 @@ export default class FlowView extends React.Component {
         state={saveState}
         waitingText={submitText}
         savingText={inProgressText}
+        succeededText={succeededText?.({ changes, fields })}
         disabled={!!hasFormValidationError}
         onClick={() => {
           this.setState({ saveState: SaveButton.States.SAVING });
@@ -181,6 +183,9 @@ FlowView.propTypes = {
   ),
   submitText: PropTypes.string.describe(
     'Text for commit button when filling out form. Default is "Saving\u2026"'
+  ),
+  succeededText: PropTypes.func.describe(
+    'A function that returns the text for commit button when the request succeeded. It receives an object with fields (the current form state) and changes (an isolated set of changes). Default is "Saved!".'
   ),
   onSubmit: PropTypes.func.describe(
     'Function to call when submitting the FlowView. Must return a promise. It receives an object with fields (the current form state) and changes (an isolated set of changes).'

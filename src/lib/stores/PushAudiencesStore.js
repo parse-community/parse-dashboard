@@ -47,12 +47,12 @@ function PushAudiencesStore(state, action) {
         'push_audiences',
         { query: action.query, name: action.name },
         { useMasterKey: true }
-      ).then(({ new_audience }) => {
+      ).then(({ objectId }) => {
         return state.update('audiences', audiences => {
           return audiences.unshift({
             createdAt: new Date(),
             name: action.name,
-            objectId: new_audience ? new_audience.objectId || -1 : -1,
+            objectId,
             count: 0,
             query: JSON.parse(action.query),
           });

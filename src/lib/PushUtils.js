@@ -28,8 +28,11 @@ const pointerToReadbleValue = value => {
  * @return {String}
  */
 const objectToReadable = value => {
-  if (value === undefined || value === null) {
+  if (value === undefined) {
     return '';
+  }
+  if (value === null) {
+    return 'null';
   }
 
   const typeValue = value['__type'];
@@ -49,7 +52,7 @@ const objectToReadable = value => {
       }
       break;
     default:
-      res = String(value);
+      res = typeof value === 'object' ? JSON.stringify(value) : String(value);
       break;
   }
   return res;
@@ -70,13 +73,16 @@ const objectToReadable = value => {
  * @return {String}
  */
 const humanizedList = (value, inclusive, all) => {
-  if (!value.constructor === Array) {
+  if (!Array.isArray(value)) {
     return '';
   }
   const join = all ? 'and' : 'or';
   let prefix = '';
   let res = '';
   switch (value.length) {
+    case 0:
+      res = '[]';
+      break;
     case 1:
       res = objectToReadable(value[0]);
       break;
@@ -89,7 +95,7 @@ const humanizedList = (value, inclusive, all) => {
       break;
     default:
       prefix = all ? 'all of' : 'any of';
-      res = `${join} ${objectToReadable(value[value.length - 1])}`;
+      res = `${prefix} ${value.slice(0, -1).map(objectToReadable).join(', ')}, ${join} ${objectToReadable(value[value.length - 1])}`;
       break;
   }
   return res;
@@ -131,7 +137,7 @@ const formatConstraintComponent = (key, operation, value, schema) => {
     case '$nin':
     case '$all':
       const isInclusive = operation === '$in';
-      if (!value.constructor === Array) {
+      if (!Array.isArray(value)) {
         res = [key, `constraint is malformed (${operation} operator requires an array)`, ''];
       } else if (!schema[key]) {
         res = ['', `Cannot perform operation on non-existent column ${key}`, ''];
@@ -142,6 +148,9 @@ const formatConstraintComponent = (key, operation, value, schema) => {
           isInclusive || isAll ? 'contains' : 'does not contain',
           humanizedList(value, isInclusive, isAll),
         ];
+      } else {
+        const isAll = operation === '$all';
+        res = [key, operation === '$nin' ? 'is not' : 'is', humanizedList(value, isInclusive, isAll)];
       }
       break;
     default:
@@ -168,6 +177,14 @@ const formatStructure = (key, constraints, schema) => {
   return rows;
 };
 
+// Whether a constraint is the value of a field, unlike operators like `$gt` or the list of queries of `$or`
+const isFieldValue = (key, constraints) =>
+  constraints === null ||
+  (Array.isArray(constraints)
+    ? !key.startsWith('$')
+    : constraints.constructor === Object &&
+      !Object.keys(constraints).some(name => name.startsWith('$')));
+
 /**
  * Result is 3 components for each constraint, like this: [["key", "descriptor", "value"]]
  * This is 3 different components so that separate formatting can be
@@ -180,12 +197,14 @@ const formatStructure = (key, constraints, schema) => {
  */
 export function formatConstraint(key, constraints, schema) {
   let rows = [];
-  if (constraints.constructor === Object) {
+  if (isFieldValue(key, constraints)) {
+    rows.push([[key, 'is', objectToReadable(constraints)]]);
+  } else if (constraints.constructor === Object) {
     rows.push(formatStructure(key, constraints, schema));
   } else if (constraints.constructor === Array) {
     // legacy comment: Not sure how we want to display grouped subclauses
     for (let i = 0; i < constraints.length; i++) {
-      if (constraints[i].constructor === Object) {
+      if (constraints[i]?.constructor === Object) {
         rows = rows.concat(formatStructure(key, constraints[i], schema));
       } else {
         rows.push(formatStructure(key, { $in: constraints[i] }, schema));

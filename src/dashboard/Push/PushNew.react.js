@@ -24,7 +24,6 @@ import Parse from 'parse';
 import pluralize from 'lib/pluralize';
 import PushAudiencesData from './PushAudiencesData.react';
 import PushPreview from 'components/PushPreview/PushPreview.react';
-import queryFromFilters from 'lib/queryFromFilters';
 import Range from 'components/Range/Range.react';
 import React from 'react';
 import SliderWrap from 'components/SliderWrap/SliderWrap.react';
@@ -35,7 +34,6 @@ import Toggle from 'components/Toggle/Toggle.react';
 import Toolbar from 'components/Toolbar/Toolbar.react';
 import { Directions } from 'lib/Constants';
 import { extractExpiration, extractPushTime } from 'lib/extractTime';
-import generatePath from 'lib/generatePath';
 import { withRouter } from 'lib/withRouter';
 
 const PARSE_SERVER_SUPPORTS_AB_TESTING = false;
@@ -155,6 +153,7 @@ class PushNew extends DashboardView {
       pushAudiencesFetched: false,
       deviceCount: null,
       initialAudienceId: null,
+      newSegmentQuery: null,
       audienceSizeSuggestion: null,
       recipientCount: null,
       isLocalizationAvailable: false,
@@ -205,6 +204,18 @@ class PushNew extends DashboardView {
     });
   }
 
+  // The query for the devices of an audience, or no value if the audience does not exist
+  getAudienceQuery(audienceId) {
+    if (audienceId === 'everyone') {
+      return {};
+    }
+    if (audienceId === PushConstants.NEW_SEGMENT_ID) {
+      return this.state.newSegmentQuery;
+    }
+    const audiences = this.props.pushaudiences.data?.get('audiences');
+    return audiences?.find(({ objectId }) => objectId === audienceId)?.query;
+  }
+
   //TODO: scroll audience row into view if req.
 
   handlePushSubmit(changes) {
@@ -227,40 +238,20 @@ class PushNew extends DashboardView {
       }
     });
 
+    const audience_id = changes.audience_id;
     const body = {
       data: payload,
-      where: changes.target || new Parse.Query(Parse.Installation),
+      where: this.getAudienceQuery(audience_id),
       push_time,
     };
     Object.assign(body, extractExpiration(changes));
 
-    const audience_id = changes.audience_id;
     // Only set the audience ID if it is a saved audience.
     if (audience_id != PushConstants.NEW_SEGMENT_ID && audience_id != 'everyone') {
       body.audience_id = audience_id;
-      const pushAudience = this.props.pushaudiences.data
-        .get('audiences')
-        .toJS()
-        .find(a => a.objectId === audience_id);
-      body.where = pushAudience.query;
     }
 
-    return Parse.Push.send(body, {
-      useMasterKey: true,
-    }).then(({ error }) => {
-      //navigate to push index page and clear cache once push store is created
-      if (error) {
-        throw { error };
-      } else {
-        //TODO: global success message banner for passing successful creation - store should also be cleared
-        const PARSE_SERVER_SUPPORTS_PUSH_INDEX = false;
-        if (PARSE_SERVER_SUPPORTS_PUSH_INDEX) {
-          this.props.navigate(generatePath(this.context, 'push/activity'));
-        } else {
-          return;
-        }
-      }
-    });
+    return Parse.Push.send(body, { useMasterKey: true });
   }
 
   renderExperimentContent(fields, setField) {
@@ -727,7 +718,7 @@ class PushNew extends DashboardView {
 
                       const { xhr, promise } = this.context.fetchPushLocaleDeviceCount(
                         fields.audience_id,
-                        fields.target,
+                        this.getAudienceQuery(fields.audience_id),
                         this.state.locales
                       );
                       promise.then(localeDeviceCountMap => {
@@ -773,7 +764,7 @@ class PushNew extends DashboardView {
                     () => {
                       const { xhr, promise } = this.context.fetchPushLocaleDeviceCount(
                         fields.audience_id,
-                        fields.target,
+                        this.getAudienceQuery(fields.audience_id),
                         this.state.locales
                       );
                       promise.then(localeDeviceCountMap => {
@@ -800,22 +791,10 @@ class PushNew extends DashboardView {
           schema={schema}
           pushAudiencesStore={this.props.pushaudiences}
           current={fields.audience_id}
-          onChange={async (audienceId, queryOrFilters, deviceCount) => {
-            this.setState({ deviceCount, audienceId });
+          onChange={(audienceId, query) => {
             setField('audience_id', audienceId);
             if (audienceId === PushConstants.NEW_SEGMENT_ID) {
-              // Horrible code here is due to old rails code that sent pushes through it's own endpoint, while Parse Server sends through Parse.Push.
-              // Ideally, we would pass a Parse.Query around everywhere.
-              if (queryOrFilters instanceof Parse.Query) {
-                setField('target', queryOrFilters);
-              } else {
-                try {
-                  const query = await queryFromFilters('_Installation', queryOrFilters);
-                  setField('target', query);
-                } catch (error) {
-                  console.error('Error in pushnew queryfilters:', error);
-                }
-              }
+              this.setState({ newSegmentQuery: query });
             }
           }}
         />
@@ -925,7 +904,7 @@ class PushNew extends DashboardView {
     const emptyInputMessages = [];
     const invalidInputMessages = [];
 
-    if (!this.state.audienceId) {
+    if (!this.getAudienceQuery(changes.audience_id)) {
       emptyInputMessages.push('target audience');
     }
 
@@ -1081,6 +1060,9 @@ class PushNew extends DashboardView {
         submitText="Send push"
         onSubmit={({ changes }) => this.handlePushSubmit(changes)}
         inProgressText={'Sending\u2026'}
+        succeededText={({ changes }) =>
+          changes.push_time_type === 'now' ? 'Sent!' : 'Scheduled!'
+        }
         renderForm={this.renderForm.bind(this)}
         validate={({ changes }) => this.valid(changes)}
         footerContents={({ changes }) => {
