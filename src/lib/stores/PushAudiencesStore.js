@@ -8,9 +8,12 @@
 import keyMirror from 'lib/keyMirror';
 import Parse from 'parse';
 import { List, Map } from 'immutable';
+import { getAppState } from 'lib/stores/StateManager';
 import { registerStore } from 'lib/stores/StoreManager';
 
 export const ActionTypes = keyMirror(['FETCH', 'CREATE', 'DESTROY', 'ABORT_FETCH']);
+
+const STORE_NAME = 'PushAudiences';
 
 const LASTFETCHTIMEOUT = 60000;
 // Audience state should be an Immutable Map with the following fields:
@@ -33,11 +36,19 @@ function PushAudiencesStore(state, action) {
       }
       const path = action.limit ? `push_audiences?limit=${action.limit}` : 'push_audiences';
       const promise = Parse._request('GET', path, {}, { useMasterKey: true });
+      const fetchedAt = new Date();
 
       return promise.then(({ results, showMore }) => {
+        // An audience that was created while the audiences loaded can be missing in them
+        const created = (getAppState(STORE_NAME, action.app).get('audiences') || List()).filter(
+          ({ objectId, createdAt }) =>
+            createdAt instanceof Date &&
+            createdAt >= fetchedAt &&
+            !results.some(result => result.objectId === objectId)
+        );
         return Map({
           lastFetch: new Date(),
-          audiences: List(results),
+          audiences: created.concat(results),
           showMore: showMore,
         });
       });
@@ -48,7 +59,8 @@ function PushAudiencesStore(state, action) {
         { query: action.query, name: action.name },
         { useMasterKey: true }
       ).then(({ objectId }) => {
-        return state.update('audiences', audiences => {
+        // The audiences can be loaded meanwhile, or not at all
+        return getAppState(STORE_NAME, action.app).update('audiences', List(), audiences => {
           return audiences.unshift({
             createdAt: new Date(),
             name: action.name,
@@ -77,4 +89,4 @@ function PushAudiencesStore(state, action) {
   }
 }
 
-registerStore('PushAudiences', PushAudiencesStore);
+registerStore(STORE_NAME, PushAudiencesStore);

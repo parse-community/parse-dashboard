@@ -460,7 +460,8 @@ export default class ParseApp {
   }
 
   isLocalizationAvailable() {
-    return !!this.serverInfo.features.push.localization;
+    // The features are empty if the server can't be reached
+    return !!this.serverInfo.features?.push?.localization;
   }
 
   fetchPushLocales() {
