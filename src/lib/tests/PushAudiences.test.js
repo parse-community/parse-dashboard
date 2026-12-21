@@ -506,8 +506,15 @@ describe('Send a push', () => {
   const getFooter = () => document.querySelector('[role="alert"]').textContent.replaceAll('\u00a0', ' ').trim();
   const enterMessage = text => enterText(document.querySelector('textarea'), text);
 
+  // Opens the page, and waits until it has loaded its data
+  async function openForm(path = 'push/new') {
+    openPage(PushNew, path);
+    await waitFor(() => getByText('Create an audience'));
+    await waitForAnswers();
+  }
+
   async function openNewAudience() {
-    openPage(PushNew, 'push/new');
+    await openForm();
     await click('Create an audience');
     await waitFor(() => getByText('Create a new audience'));
     await selectPlatform();
@@ -560,8 +567,7 @@ describe('Send a push', () => {
     ['the same origin', { 'X-Parse-Push-Status-Id': 'push1' }],
   ])('shows that a push was sent to a server with %s', async (_, headers) => {
     pushHeaders = headers;
-    openPage(PushNew, 'push/new?audienceId=everyone');
-    await waitForAnswers();
+    await openForm('push/new?audienceId=everyone');
 
     await sendPush('Hello');
 
@@ -571,8 +577,7 @@ describe('Send a push', () => {
 
   it('shows that a push with a delivery time was scheduled', async () => {
     app.serverInfo.features.push.scheduledPush = true;
-    openPage(PushNew, 'push/new?audienceId=everyone');
-    await waitForAnswers();
+    await openForm('push/new?audienceId=everyone');
     const delivery = getByText('Send immediately?').closest('.field');
     const no = [...delivery.querySelectorAll('*')].find(({ textContent }) => textContent === 'No');
     dispatchMouseEvent(no, 'click');
@@ -586,8 +591,7 @@ describe('Send a push', () => {
 
   it('shows why the server refuses a push', async () => {
     pushError = new Parse.Error(Parse.Error.PUSH_MISCONFIGURED, 'Missing push configuration');
-    openPage(PushNew, 'push/new?audienceId=everyone');
-    await waitForAnswers();
+    await openForm('push/new?audienceId=everyone');
 
     await sendPush('Hello');
 
@@ -605,8 +609,7 @@ describe('Send a push', () => {
   });
 
   it('resets the form again after it was reset once', async () => {
-    openPage(PushNew, 'push/new');
-    await waitForAnswers();
+    await openForm();
     for (let i = 0; i < 2; i++) {
       selectRow('Everyone');
       await waitFor(() => expect(isSelected('Everyone')).toBe(true));
