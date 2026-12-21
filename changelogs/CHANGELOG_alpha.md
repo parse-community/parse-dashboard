@@ -1,3 +1,10 @@
+## [10.0.1-alpha.28](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.27...10.0.1-alpha.28) (2026-12-21)
+
+
+### Bug Fixes
+
+* Filters have no effect when viewing the objects of a relation ([#3592](https://github.com/parse-community/parse-dashboard/issues/3592)) ([6441c61](https://github.com/parse-community/parse-dashboard/commit/6441c61fc2405c093502bf00f26ad60661e9c14a))
+
 ## [10.0.1-alpha.27](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.26...10.0.1-alpha.27) (2026-12-21)
 
 
