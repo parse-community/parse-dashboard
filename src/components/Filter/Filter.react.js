@@ -15,20 +15,34 @@ import { CurrentApp } from 'context/currentApp';
 
 function changeClass(schema, filters, index, newClassName) {
   const current = filters.get(index);
+  // The data browser also calls this if its class input is left without a change
+  if (newClassName === current.get('class')) {
+    return filters;
+  }
   const field = current.get('field');
   const constraint = current.get('constraint');
   const newClassFields = Object.keys(schema[newClassName]);
   const isFieldValid = newClassFields.includes(field);
   const newField = isFieldValid ? field : newClassFields[0];
-  const allowedConstraints = Filters.FieldConstraints[schema[newClassName][newField].type];
+  const newFieldSchema = schema[newClassName][newField];
+  const allowedConstraints = Filters.FieldConstraints[newFieldSchema.type];
   const isConstraintValid = allowedConstraints.includes(constraint);
   const newConstraint = isConstraintValid ? constraint : allowedConstraints[0];
-  const defaultCompare = Filters.DefaultComparisons[schema[newClassName][newField].type];
+  // The value and the options of a regular expression are kept for a field with the same name
+  const keepsValue = isFieldValid && isConstraintValid;
   const newFilter = new Map({
     class: newClassName,
     field: newField,
     constraint: newConstraint,
-    compareTo: defaultCompare,
+    compareTo: keepsValue
+      ? getKeptValue(
+        schema[current.get('class')]?.[field],
+        newFieldSchema,
+        newConstraint,
+        current.get('compareTo')
+      )
+      : Filters.DefaultComparisons[newFieldSchema.type],
+    modifiers: keepsValue ? current.get('modifiers') : undefined,
   });
 
   return filters.set(index, newFilter);
