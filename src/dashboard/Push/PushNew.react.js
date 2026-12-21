@@ -34,7 +34,6 @@ import Toggle from 'components/Toggle/Toggle.react';
 import Toolbar from 'components/Toolbar/Toolbar.react';
 import { Directions } from 'lib/Constants';
 import { extractExpiration, extractPushTime } from 'lib/extractTime';
-import generatePath from 'lib/generatePath';
 import { withRouter } from 'lib/withRouter';
 
 const PARSE_SERVER_SUPPORTS_AB_TESTING = false;
@@ -252,22 +251,7 @@ class PushNew extends DashboardView {
       body.audience_id = audience_id;
     }
 
-    return Parse.Push.send(body, {
-      useMasterKey: true,
-    }).then(({ error }) => {
-      //navigate to push index page and clear cache once push store is created
-      if (error) {
-        throw { error };
-      } else {
-        //TODO: global success message banner for passing successful creation - store should also be cleared
-        const PARSE_SERVER_SUPPORTS_PUSH_INDEX = false;
-        if (PARSE_SERVER_SUPPORTS_PUSH_INDEX) {
-          this.props.navigate(generatePath(this.context, 'push/activity'));
-        } else {
-          return;
-        }
-      }
-    });
+    return Parse.Push.send(body, { useMasterKey: true });
   }
 
   renderExperimentContent(fields, setField) {
@@ -1076,6 +1060,7 @@ class PushNew extends DashboardView {
         submitText="Send push"
         onSubmit={({ changes }) => this.handlePushSubmit(changes)}
         inProgressText={'Sending\u2026'}
+        succeededText="Sent!"
         renderForm={this.renderForm.bind(this)}
         validate={({ changes }) => this.valid(changes)}
         footerContents={({ changes }) => {

@@ -61,6 +61,9 @@ let pending = 0;
 let held;
 // Whether the server refuses to count the devices
 let isCountRejected;
+// The headers of the answer to a push that the page can read, or the error that the server answers with
+let pushHeaders;
+let pushError;
 // Errors that are thrown while the page renders
 let errors;
 
@@ -120,7 +123,10 @@ function answer(method, route, data) {
   }
   if (route === 'push') {
     pushes.push(data);
-    return { result: true };
+    if (pushError) {
+      throw pushError;
+    }
+    return { result: true, _headers: pushHeaders };
   }
   throw new Error(`Unexpected request ${method} ${route}`);
 }
@@ -234,6 +240,8 @@ beforeEach(() => {
   counts = [];
   held = {};
   isCountRejected = false;
+  pushHeaders = {};
+  pushError = undefined;
   errors = [];
   window.addEventListener('error', handleError);
   // The stores are kept between tests, so that every test needs its own app
@@ -545,6 +553,30 @@ describe('Send a push', () => {
     await waitFor(() => expect(isSelected('Fans')).toBe(true));
 
     expect(await sendPush('Hello')).toMatchObject({ audience_id: 'audience1', where: iosQuery });
+  });
+
+  it.each([
+    ['another origin, which hides the ID of the push', {}],
+    ['the same origin', { 'X-Parse-Push-Status-Id': 'push1' }],
+  ])('shows that a push was sent to a server with %s', async (_, headers) => {
+    pushHeaders = headers;
+    openPage(PushNew, 'push/new?audienceId=everyone');
+    await waitForAnswers();
+
+    await sendPush('Hello');
+
+    await waitFor(() => getByText('Sent!'));
+    expect(getFooter()).toBe('');
+  });
+
+  it('shows why the server refuses a push', async () => {
+    pushError = new Parse.Error(Parse.Error.PUSH_MISCONFIGURED, 'Missing push configuration');
+    openPage(PushNew, 'push/new?audienceId=everyone');
+    await waitForAnswers();
+
+    await sendPush('Hello');
+
+    await waitFor(() => expect(getFooter()).toBe('Missing push configuration'));
   });
 
   it('sends a push to every device if everyone is selected after a new audience', async () => {
