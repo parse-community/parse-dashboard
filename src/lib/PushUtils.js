@@ -197,7 +197,14 @@ const isFieldValue = (key, constraints) =>
  */
 export function formatConstraint(key, constraints, schema) {
   let rows = [];
-  if (isFieldValue(key, constraints)) {
+  if (key === '$and' && Array.isArray(constraints)) {
+    // All of these conditions apply, like the ones next to them
+    for (const query of constraints) {
+      for (const field in query) {
+        rows = rows.concat(formatConstraint(field, query[field], schema));
+      }
+    }
+  } else if (isFieldValue(key, constraints)) {
     rows.push([[key, 'is', objectToReadable(constraints)]]);
   } else if (constraints.constructor === Object) {
     rows.push(formatStructure(key, constraints, schema));
@@ -286,7 +293,7 @@ export function largeInfoBuilder(query, schema, styles = {}) {
       formatConstraint(entry, query[entry], schema).forEach(constraint => {
         constraint.forEach(([key, description, value]) => {
           conditionRows.push(
-            <li key={`condition${entry}`}>
+            <li key={`condition${conditionRows.length}`}>
               <strong>{key}</strong> {description} <strong>{value}</strong>
             </li>
           );
