@@ -35,6 +35,7 @@ const Browser = require('../../dashboard/Data/Browser/Browser.react').default;
 const { BROWSER_LAST_LOCATION } = require('../../dashboard/Data/Browser/Browser.react');
 const BrowserTable = require('../../dashboard/Data/Browser/BrowserTable.react').default;
 const rootOptions = require('../../dashboard/rootOptions').default;
+const ColumnPreferences = require('../ColumnPreferences');
 
 const publicPermissions = () =>
   Object.fromEntries(
@@ -84,6 +85,12 @@ async function request(method, path, data) {
   if (route === 'classes' && method === 'PUT') {
     savedRows.push({ [path.split('/')[2]]: data });
     return { updatedAt: new Date().toISOString() };
+  }
+  if (route === 'aggregate' && data.distinct) {
+    // Parse Server returns the distinct values without null, and pointers as JSON
+    const values = rows.map(row => row[data.distinct]).filter(value => value != null);
+    const keys = values.map(value => JSON.stringify(value));
+    return { results: values.filter((_, i) => keys.indexOf(keys[i]) === i) };
   }
   if (route === 'functions') {
     return { result: 'Done' };
@@ -441,6 +448,65 @@ describe('Data browser', () => {
 
     await waitFor(() => expect(schemas.Item.fields.created).toBeDefined());
     await waitFor(() => expect(getDialogField('input').value).toBe(''));
+  });
+
+  describe('the unique values of a pointer field', () => {
+    function showUniqueValues(targetClass) {
+      schemas.Item.fields.owner = { type: 'Pointer', targetClass };
+      rows.forEach(row => (row.owner = { __type: 'Pointer', className: targetClass, objectId: 'owner1' }));
+      const filters = JSON.stringify([{ field: 'owner', constraint: 'unique' }]);
+      window.history.pushState(null, '', `/apps/App/browser/Item?filters=${encodeURIComponent(filters)}`);
+      showBrowser({ Router: BrowserRouter });
+    }
+
+    // The item of the open context menu
+    function getMenuItem(text) {
+      const item = [...document.querySelectorAll('.menu li')].find(li => li.textContent === text);
+      if (!item) {
+        throw new Error(`No menu item ${text}`);
+      }
+      return item;
+    }
+
+    it.each([
+      ['_User', 'objectId'],
+      ['_User', 'username'],
+      ['Other', 'objectId'],
+      ['Other', 'name'],
+    ])('are shown for a pointer to %s with the pointer key %s', async (targetClass, pointerKey) => {
+      ColumnPreferences.setPointerDefaultKey(app.applicationId, targetClass, pointerKey);
+
+      showUniqueValues(targetClass);
+
+      await waitFor(() => getByText('owner1'));
+      expect(errors).toEqual([]);
+    });
+
+    it('can be copied', async () => {
+      showUniqueValues('Other');
+      dispatchMouseEvent((await waitFor(() => getByText('owner1'))).closest('.cell'), 'click');
+
+      pressKey(67, { metaKey: true });
+
+      expect(copy.mock.lastCall[0]).toBe('owner1');
+    });
+
+    it('lead to their related records', async () => {
+      showUniqueValues('Other');
+      dispatchMouseEvent(await waitFor(() => getByText('owner1')), 'contextmenu');
+      dispatchMouseEvent(await waitFor(() => getMenuItem('Related records')), 'mouseover');
+      dispatchMouseEvent(await waitFor(() => getMenuItem('Item')), 'mouseover');
+
+      dispatchMouseEvent(await waitFor(() => getMenuItem('owner')), 'click');
+
+      const pointer = { __type: 'Pointer', className: 'Other', objectId: 'owner1' };
+      await waitFor(() =>
+        expect(new URLSearchParams(window.location.search).get('filters')).toBe(
+          JSON.stringify([{ field: 'owner', constraint: 'eq', compareTo: pointer }])
+        )
+      );
+      expect(errors).toEqual([]);
+    });
   });
 
   it('copies the selected range of cells after a right-click', async () => {

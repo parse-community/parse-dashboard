@@ -71,7 +71,8 @@ export default class BrowserCell extends Component {
       );
       let value = this.props.value;
       let dataValue = this.props.value.id || this.props.value.objectId;
-      if (defaultPointerKey !== 'objectId') {
+      // A raw pointer, like a unique value, has no fields to show
+      if (defaultPointerKey !== 'objectId' && !this.props.value.__type) {
         dataValue = this.props.value.get(defaultPointerKey);
         if (dataValue && typeof dataValue === 'object') {
           if (dataValue instanceof Date) {
@@ -110,7 +111,7 @@ export default class BrowserCell extends Component {
         dataValue
       );
 
-      this.copyableValue = this.props.value.id;
+      this.copyableValue = value.id;
     } else if (this.props.type === 'Array') {
       if (
         this.props.value[0] &&
@@ -483,7 +484,10 @@ export default class BrowserCell extends Component {
               text: field,
               callback: () => {
                 let relatedObject = value;
-                if (this.props.field === 'objectId') {
+                if (value?.__type) {
+                  relatedObject = new Parse.Object(value.className);
+                  relatedObject.id = value.objectId;
+                } else if (this.props.field === 'objectId') {
                   relatedObject = new Parse.Object(pointerClassName);
                   relatedObject.id = value;
                 }

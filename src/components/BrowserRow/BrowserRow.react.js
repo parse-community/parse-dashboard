@@ -64,14 +64,13 @@ export default class BrowserRow extends Component {
       }
       return acc;
     }, requiredCols);
-    // for dynamically changing required field on _User class
-    if (
-      obj.className === '_User' &&
-      (obj.get('username') !== undefined || obj.get('password') !== undefined)
-    ) {
-      requiredCols = ['username', 'password'];
-    } else if (obj.className === '_User' && obj.get('authData') !== undefined) {
-      requiredCols = ['authData'];
+    // for dynamically changing required field on _User class; a unique value is not an object
+    if (!isUnique && obj.className === '_User') {
+      if (obj.get('username') !== undefined || obj.get('password') !== undefined) {
+        requiredCols = ['username', 'password'];
+      } else if (obj.get('authData') !== undefined) {
+        requiredCols = ['authData'];
+      }
     }
     const highlightColor = '#eef4fb';
     const stickyHighlightColor = '#d6e4f0';
