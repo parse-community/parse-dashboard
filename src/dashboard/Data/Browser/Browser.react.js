@@ -310,12 +310,6 @@ class Browser extends DashboardView {
     this.importDialogRef = null;
 
     this.dataBrowserRef = React.createRef();
-
-    window.addEventListener('popstate', () => {
-      this.setState({
-        relation: null,
-      });
-    });
   }
 
   componentWillMount() {
@@ -417,6 +411,7 @@ class Browser extends DashboardView {
       this.props.params.appId !== nextProps.params.appId ||
       this.props.params.className !== nextProps.params.className ||
       this.props.location.search !== nextProps.location.search ||
+      this.props.params?.entityId !== nextProps.params?.entityId ||
       this.props.params?.relationName !== nextProps.params?.relationName
     ) {
       if (this.props.params.appId !== nextProps.params.appId || !this.props.params.className) {
@@ -544,7 +539,12 @@ class Browser extends DashboardView {
     const isEditFilterMode = query.get('editFilter') === 'true';
 
     let relation = this.state.relation;
-    if (isRelationRoute && !relation) {
+    // After going back in the history, the relation that is shown can be another one
+    const isShown =
+      relation?.parent.className === className &&
+      relation.parent.id === entityId &&
+      relation.key === relationName;
+    if (isRelationRoute && !isShown) {
       const parentObjectQuery = new Parse.Query(className);
       const { useMasterKey } = this.state;
       const parent = await parentObjectQuery.get(entityId, { useMasterKey });
@@ -1192,7 +1192,8 @@ class Browser extends DashboardView {
     };
     if (relation) {
       this.setState(initialState);
-      this.setRelation(relation, prevFilters);
+      // The URL has the filters that are loading, and stays the same so that the history doesn't change
+      this.fetchRelation(relation, this.extractFiltersFromQuery(this.props, relation.targetClassName));
     } else {
       this.setState({
         ...initialState,
