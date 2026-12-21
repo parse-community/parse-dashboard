@@ -143,7 +143,8 @@ const formatConstraintComponent = (key, operation, value, schema) => {
           humanizedList(value, isInclusive, isAll),
         ];
       } else {
-        res = [key, isInclusive ? 'is' : 'is not', humanizedList(value, isInclusive)];
+        const isAll = operation === '$all';
+        res = [key, operation === '$nin' ? 'is not' : 'is', humanizedList(value, isInclusive, isAll)];
       }
       break;
     default:
@@ -182,12 +183,15 @@ const formatStructure = (key, constraints, schema) => {
  */
 export function formatConstraint(key, constraints, schema) {
   let rows = [];
-  if (constraints.constructor === Object) {
+  if (constraints === null || (Array.isArray(constraints) && !key.startsWith('$'))) {
+    // The value of a field, unlike the list of queries of an operator like `$or`
+    rows.push([[key, 'is', JSON.stringify(constraints)]]);
+  } else if (constraints.constructor === Object) {
     rows.push(formatStructure(key, constraints, schema));
   } else if (constraints.constructor === Array) {
     // legacy comment: Not sure how we want to display grouped subclauses
     for (let i = 0; i < constraints.length; i++) {
-      if (constraints[i].constructor === Object) {
+      if (constraints[i]?.constructor === Object) {
         rows = rows.concat(formatStructure(key, constraints[i], schema));
       } else {
         rows.push(formatStructure(key, { $in: constraints[i] }, schema));

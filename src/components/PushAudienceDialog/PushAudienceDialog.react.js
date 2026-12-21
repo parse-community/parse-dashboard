@@ -135,7 +135,7 @@ export default class PushAudienceDialog extends React.Component {
       });
       return;
     }
-    const available = Filters.availableFilters(this.props.schema, this.state.filters);
+    const available = Filters.availableFilters(this.getFields(), this.state.filters);
     const field = Object.keys(available)[0];
     // Every field has a condition already
     if (!field) {
@@ -193,6 +193,13 @@ export default class PushAudienceDialog extends React.Component {
     });
   }
 
+  // The fields of a condition, without the device type, which is selected as a platform
+  getFields() {
+    return Object.fromEntries(
+      Object.entries(this.props.schema || {}).filter(([field]) => field !== 'deviceType')
+    );
+  }
+
   hasCompleteConditions() {
     return this.state.filters.every(filter => isComplete(filter, this.props.schema));
   }
@@ -214,7 +221,7 @@ export default class PushAudienceDialog extends React.Component {
   }
 
   render() {
-    const classes = { [INSTALLATION_CLASS]: this.props.schema };
+    const classes = { [INSTALLATION_CLASS]: this.getFields() };
     const options = [];
     const availableDevices = this.props.availableDevices;
     // TODO: handle empty case when 0 devices - should display link to device creation.
@@ -238,10 +245,9 @@ export default class PushAudienceDialog extends React.Component {
       </MultiSelect>
     );
     const nonEmptyConditions = this.state.filters.size !== 0 ? true : false;
-    const audienceSize = PushUtils.formatCountDetails(
-      this.state.audienceSize,
-      this.state.approximate
-    );
+    const audienceSize = this.hasCompleteConditions()
+      ? PushUtils.formatCountDetails(this.state.audienceSize, this.state.approximate)
+      : '-';
     const customFooter = (
       <div className={styles.footer}>
         {AUDIENCE_SIZE_FETCHING_ENABLED ? (

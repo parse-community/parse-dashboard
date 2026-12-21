@@ -33,20 +33,47 @@ function changeClass(schema, filters, index, newClassName) {
   return filters.set(index, newFilter);
 }
 
+// Whether a filter for a field of the type can have the value
+function canHaveValue(type, targetClass, value) {
+  switch (type) {
+    case 'Number':
+      return typeof value === 'number';
+    case 'Boolean':
+      return typeof value === 'boolean';
+    case 'Date':
+      return value?.__type === 'Date';
+    case 'Pointer':
+      return value?.__type === 'Pointer' && value.className === targetClass;
+    default:
+      return typeof value === 'string';
+  }
+}
+
+// The value of a filter after its field is changed, which is kept if the new field can have it
+function getKeptValue({ type, targetClass }, constraint, value) {
+  if (constraint === 'containedIn') {
+    return Array.isArray(value) ? value : [];
+  }
+  const valueType = Filters.Constraints[constraint].field || type;
+  if (valueType === 'Number' && typeof value === 'string' && value.trim() && !isNaN(value)) {
+    return Number(value);
+  }
+  return canHaveValue(valueType, targetClass, value) ? value : Filters.DefaultComparisons[valueType];
+}
+
 function changeField(schema, currentClassName, filters, index, newField) {
-  const allowedConstraints = Filters.FieldConstraints[schema[currentClassName][newField].type];
+  const newFieldSchema = schema[currentClassName][newField];
+  const allowedConstraints = Filters.FieldConstraints[newFieldSchema.type];
   const current = filters.get(index);
-  const constraint = current.get('constraint');
-  const compare = current.get('compareTo');
-  const defaultCompare = Filters.DefaultComparisons[schema[currentClassName][newField].type];
-  const useExisting = allowedConstraints.includes(constraint);
+  const useExisting = allowedConstraints.includes(current.get('constraint'));
+  const constraint = useExisting ? current.get('constraint') : allowedConstraints[0];
   const newFilter = new Map({
     class: currentClassName,
     field: newField,
-    constraint: useExisting
-      ? constraint
-      : Filters.FieldConstraints[schema[currentClassName][newField].type][0],
-    compareTo: useExisting && typeof defaultCompare === typeof compare ? compare : defaultCompare,
+    constraint,
+    compareTo: useExisting
+      ? getKeptValue(newFieldSchema, constraint, current.get('compareTo'))
+      : Filters.DefaultComparisons[newFieldSchema.type],
     modifiers: useExisting ? current.get('modifiers') : undefined,
   });
   return filters.set(index, newFilter);

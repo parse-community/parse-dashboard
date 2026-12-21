@@ -20,17 +20,23 @@ import { click, dispatchMouseEvent, enterText, getByText, waitFor } from './domH
 
 const PushAudiencesIndex = require('../../dashboard/Push/PushAudiencesIndex.react').default;
 const PushNew = require('../../dashboard/Push/PushNew.react').default;
+const { shortInfoBuilder } = require('../PushUtils');
 
+// The fields of the class _Installation that a condition can select
+const conditionFields = {
+  objectId: { type: 'String' },
+  appVersion: { type: 'String' },
+  badge: { type: 'Number' },
+  channels: { type: 'Array' },
+  settings: { type: 'Object' },
+  isActive: { type: 'Boolean' },
+  lastSeen: { type: 'Date' },
+  user: { type: 'Pointer', targetClass: '_User' },
+};
 // The class _Installation on the server
 const installationSchema = {
   className: '_Installation',
-  fields: {
-    objectId: { type: 'String' },
-    appVersion: { type: 'String' },
-    badge: { type: 'Number' },
-    channels: { type: 'Array' },
-    settings: { type: 'Object' },
-  },
+  fields: { deviceType: { type: 'String' }, ...conditionFields },
 };
 // The query of an audience with only iOS devices
 const iosQuery = { deviceType: { $in: ['ios'] } };
@@ -39,9 +45,12 @@ let container;
 let root;
 let app;
 let appCount = 0;
-// The audiences that were created and the pushes that were sent
+// The audiences that were created, the pushes that were sent, and the queries of the counted devices
 let audiences;
 let pushes;
+let counts;
+// The number of requests that are not answered yet, also of the previous tests
+let pending = 0;
 // Errors that are thrown while the page renders
 let errors;
 
@@ -52,7 +61,9 @@ function handleError(event) {
 
 // Answers the requests of the Parse SDK like Parse Server does
 async function request(method, path, data) {
+  pending++;
   await new Promise(resolve => setTimeout(resolve));
+  pending--;
   // The SDK asks for the schemas with a slash at the end
   const route = path.split('?')[0].replace(/\/$/, '');
   if (route === 'schemas') {
@@ -65,6 +76,7 @@ async function request(method, path, data) {
     return { results: [] };
   }
   if (route === 'classes/_Installation') {
+    counts.push(data.where);
     return { results: [], count: 3 };
   }
   if (route === 'push') {
@@ -72,6 +84,17 @@ async function request(method, path, data) {
     return { result: true };
   }
   throw new Error(`Unexpected request ${method} ${path}`);
+}
+
+// Waits until every request is answered, also the ones that are sent because of an answer
+async function waitForAnswers() {
+  let idle = 0;
+  await waitFor(() => {
+    idle = pending ? 0 : idle + 1;
+    if (idle < 3) {
+      throw new Error('A request is not answered yet');
+    }
+  });
 }
 
 function openPage(Page, path) {
@@ -86,8 +109,8 @@ function openPage(Page, path) {
 
 async function openDialog() {
   openPage(PushAudiencesIndex, 'push/audiences');
-  // The page is loaded once it shows that there are no audiences
   await waitFor(() => getByText('No push audiences to display yet.'));
+  await waitForAnswers();
   await click('Create an audience');
   await waitFor(() => getByText('Create a new audience'));
 }
@@ -157,6 +180,10 @@ async function enterValue(condition, value) {
   enterText(input, value);
 }
 
+const getValue = condition => getCells(condition)[2].querySelector('input').value;
+
+const getAudienceSize = () => document.querySelector('.audienceSizeDescription').textContent;
+
 function enterName(name) {
   enterText(document.querySelector('[data-modal] input[placeholder="Choose a name..."]'), name);
 }
@@ -164,6 +191,7 @@ function enterName(name) {
 beforeEach(() => {
   audiences = [];
   pushes = [];
+  counts = [];
   errors = [];
   window.addEventListener('error', handleError);
   // The stores are kept between tests, so that every test needs its own app
@@ -213,35 +241,59 @@ describe('Push audiences', () => {
   });
 
   it.each([
-    ['badge', 'greater than', undefined, '5', { badge: { $gt: 5 } }, 'badge is greater than 5'],
+    ['objectId', 'exists', [], undefined, { objectId: { $exists: true } }, 'objectId is set'],
+    ['appVersion', 'equals', [], '1.0', { appVersion: '1.0' }, 'appVersion is 1.0'],
+    ['badge', 'greater than', [], '5', { badge: { $gt: 5 } }, 'badge is greater than 5'],
     [
       'objectId',
       'contained in',
-      '["a"',
+      ['["a"', '{"a":1}'],
       '["a","b","c"]',
       { objectId: { $in: ['a', 'b', 'c'] } },
       'objectId is any of a, b, or c',
     ],
     [
       'settings',
-      'key equals',
-      '["a"]',
-      '{"theme":"dark"}',
-      { 'settings.theme': 'dark' },
-      'settings.theme is dark',
+      'key exists',
+      [],
+      'theme',
+      { 'settings.theme': { $exists: true } },
+      'settings.theme is set',
     ],
-  ])('creates an audience once the condition %s %s has a value', async (...args) => {
-    const [field, constraint, invalidValue, value, query, description] = args;
+    [
+      'settings',
+      'key equals',
+      ['["a"]'],
+      '{"tags":["a"],"theme":null}',
+      { 'settings.tags': ['a'], 'settings.theme': null },
+      'settings.tags is ["a"], settings.theme is null',
+    ],
+  ])('creates an audience once the condition %s %s has a valid value', async (...args) => {
+    const [field, constraint, invalidValues, value, query, description] = args;
     await openDialog();
     await selectPlatform();
     enterName('Fans');
     const condition = await addCondition(field, constraint);
-    if (invalidValue) {
-      await enterValue(condition, invalidValue);
+    if (value !== undefined) {
+      await waitForAnswers();
+      const { length } = counts;
+      for (const invalidValue of [undefined, ...invalidValues]) {
+        if (invalidValue !== undefined) {
+          await enterValue(condition, invalidValue);
+          expect(getValue(condition)).toBe(invalidValue);
+        }
+        expect(getAudienceSize()).toBe('-');
+        await click('Use this audience');
+      }
+      await waitForAnswers();
+      expect(counts).toHaveLength(length);
+      await enterValue(condition, value);
+      expect(getValue(condition)).toBe(value);
     }
+    await waitForAnswers();
+    expect(counts.at(-1)).toEqual({ ...query, ...iosQuery });
+    expect(getAudienceSize()).toBe('3');
 
-    await click('Use this audience');
-    await enterValue(condition, value);
     await click('Use this audience');
 
     await waitFor(() => expect(audiences).toEqual([{ name: 'Fans', query: { ...query, ...iosQuery } }]));
@@ -249,6 +301,28 @@ describe('Push audiences', () => {
     await waitFor(() => expect(() => getByText('Create a new audience')).toThrow());
     expect(document.body.textContent).toContain(description);
     expect(errors).toEqual([]);
+  });
+
+  it.each([
+    ['objectId', 'equals', '5', 'badge', '5', { badge: 5 }],
+    ['objectId', 'equals', 'a', 'badge', '', undefined],
+    ['objectId', 'equals', 'a', 'user', '', undefined],
+    ['objectId', 'contained in', '["a"]', 'appVersion', '["a"]', { appVersion: { $in: ['a'] } }],
+    ['objectId', 'contained in', '["a"', 'lastSeen', '[]', undefined],
+  ])('keeps the value of the condition %s %s %s if the field %s can have it', async (...args) => {
+    const [field, constraint, value, newField, newValue, query] = args;
+    await openDialog();
+    await selectPlatform();
+    enterName('Fans');
+    const condition = await addCondition(field, constraint);
+    await enterValue(condition, value);
+
+    await select(getCells(condition)[0], newField);
+
+    expect(getValue(condition)).toBe(newValue);
+    await click('Use this audience');
+    await waitForAnswers();
+    expect(audiences).toEqual(query ? [{ name: 'Fans', query: { ...query, ...iosQuery } }] : []);
   });
 
   it('keeps ignoring the case of a regular expression when the field is changed', async () => {
@@ -265,9 +339,19 @@ describe('Push audiences', () => {
     await waitFor(() => expect(audiences).toEqual([{ name: 'Fans', query }]));
   });
 
-  it('adds no more conditions than the class has fields', async () => {
+  it('offers no condition for the device type, which is selected as a platform', async () => {
     await openDialog();
-    const fields = Object.keys(installationSchema.fields);
+    const condition = await addCondition('objectId');
+
+    dispatchMouseEvent(getCells(condition)[0].querySelector('[role="combobox"]'), 'click');
+
+    const fields = (await waitFor(getOptions)).map(({ textContent }) => textContent);
+    expect(fields).toEqual(Object.keys(conditionFields).sort());
+  });
+
+  it('adds no more conditions than there are fields', async () => {
+    await openDialog();
+    const fields = Object.keys(conditionFields);
     for (const field of fields) {
       await addCondition(field);
     }
@@ -278,7 +362,7 @@ describe('Push audiences', () => {
     expect(errors).toEqual([]);
   });
 
-  it.each(Object.keys(installationSchema.fields))(
+  it.each(Object.keys(conditionFields))(
     'offers a value for every constraint of the field %s',
     async field => {
       await openDialog();
@@ -308,12 +392,26 @@ describe('Send a push', () => {
     await waitFor(() => getByText('Create a new audience'));
     await selectPlatform();
     await click('Use this audience');
-    // The number of devices of the audience is counted
-    await waitFor(() => expect(getByText('New Segment').closest('label').textContent).toContain('3'));
+    // The query of the push is built again once the devices of the audience are counted
+    await waitFor(() => expect(getByText('New Segment').closest('label').querySelector('.col2').textContent).toBe('3'));
+    await waitForAnswers();
     enterText(document.querySelector('textarea'), 'Hello');
 
     await click('Send push');
 
     await waitFor(() => expect(pushes).toEqual([expect.objectContaining({ where: iosQuery })]));
+  });
+});
+
+describe('The description of an audience', () => {
+  it.each([
+    [{ version: { $nin: ['1', '2'] } }, 'version is not 1 or 2'],
+    [{ version: { $all: ['1', '2'] } }, 'version is both 1 and 2'],
+    [{ tags: { $all: ['1', '2', '3'] } }, 'tags contains all of 1, 2, and 3'],
+    [{ version: { $in: '1' } }, 'version constraint is malformed ($in operator requires an array)'],
+  ])('describes the query %j', (query, description) => {
+    const schema = { version: { type: 'String' }, tags: { type: 'Array' } };
+
+    expect(shortInfoBuilder({ ...iosQuery, ...query }, schema).trim()).toBe(`iOS, ${description}`);
   });
 });
