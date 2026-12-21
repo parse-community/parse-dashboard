@@ -227,16 +227,15 @@ class PushNew extends DashboardView {
 
     const push_time = extractPushTime(changes);
 
-    // Gather the translations, and inject into the payload
-    const needle = 'translation[';
-    Object.keys(changes).forEach(key => {
-      // translations are stored as `tranlation[lang]` strings as keys,
-      // this is why we slice it this way
-      if (key.indexOf(needle) === 0) {
-        const locale = key.slice(needle.length, key.length - 1);
-        payload[`alert-${locale}`] = changes[key];
-      }
-    });
+    // Only the localized messages that the form shows are sent
+    if (changes.translation_enable) {
+      this.state.localizedMessages.forEach(({ locale }) => {
+        const message = changes[`translation[${locale}]`];
+        if (message) {
+          payload[`alert-${locale}`] = message;
+        }
+      });
+    }
 
     const audience_id = changes.audience_id;
     const body = {

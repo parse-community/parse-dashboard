@@ -61,6 +61,9 @@ let pending = 0;
 let held;
 // Whether the server refuses to count the devices
 let isCountRejected;
+// Whether the server refuses to list the audiences, and the error that it answers a new audience with
+let isListRejected;
+let audienceError;
 // The headers of the answer to a push that the page can read, or the error that the server answers with
 let pushHeaders;
 let pushError;
@@ -98,8 +101,14 @@ function answer(method, route, data) {
   }
   if (route === 'push_audiences') {
     if (method === 'POST') {
+      if (audienceError) {
+        throw audienceError;
+      }
       audiences.push({ name: data.name, query: JSON.parse(data.query) });
       return { objectId: `audience${audiences.length}`, createdAt: new Date().toISOString() };
+    }
+    if (isListRejected) {
+      throw new Parse.Error(Parse.Error.INTERNAL_SERVER_ERROR, 'Server error.');
     }
     return { results: audiences.map((audience, index) => ({ ...audience, objectId: `audience${index + 1}` })) };
   }
@@ -242,6 +251,8 @@ beforeEach(() => {
   counts = [];
   held = {};
   isCountRejected = false;
+  isListRejected = false;
+  audienceError = undefined;
   pushHeaders = {};
   pushError = undefined;
   errors = [];
@@ -511,6 +522,41 @@ describe('Push audiences', () => {
     expect(errors).toEqual([]);
   });
 
+  it('keeps the dialog open while an audience is saved, and saves it once', async () => {
+    await openDialog();
+    await selectPlatform();
+    enterName('Fans');
+    const heldAudiences = hold('push_audiences');
+    await click('Use this audience');
+    await waitFor(() => expect(heldAudiences).toHaveLength(1));
+
+    await click('Creating audience...');
+    await new Promise(resolve => setTimeout(resolve, 50));
+
+    expect(audiences).toHaveLength(1);
+    expect(document.querySelector('[data-modal]')).not.toBeNull();
+    delete held.push_audiences;
+    heldAudiences.forEach(release => release());
+    await waitFor(() => expect(document.querySelector('[data-modal]')).toBeNull());
+    await waitFor(() => expect(container.textContent).toContain('Fans'));
+  });
+
+  it('shows why the server refuses an audience, and keeps the dialog open', async () => {
+    audienceError = new Parse.Error(Parse.Error.OPERATION_FORBIDDEN, 'Permission denied');
+    await openDialog();
+    await selectPlatform();
+    enterName('Fans');
+
+    await click('Use this audience');
+
+    await waitFor(() => getByText('Permission denied'));
+    expect(document.querySelector('[data-modal]')).not.toBeNull();
+    audienceError = undefined;
+    await click('Use this audience');
+    await waitFor(() => expect(document.querySelector('[data-modal]')).toBeNull());
+    expect(audiences.map(({ name }) => name)).toEqual(['Fans']);
+  });
+
   it('shows the size of a new audience, and deletes it', async () => {
     await openDialog();
     await selectPlatform();
@@ -711,6 +757,86 @@ describe('Send a push', () => {
     enterMessage('Hello');
 
     await waitFor(() => expect(getFooter()).toBe('It will be sent immediately.'));
+  });
+
+  it.each([
+    ['the audiences arrive before the new audience is saved', [0, 1]],
+    ['the new audience is saved before the audiences arrive', [1, 0]],
+  ])('saves an audience that is created while the audiences load, if %s', async (_, order) => {
+    audiences = [{ name: 'Old', query: iosQuery }];
+    const heldAudiences = hold('push_audiences');
+    openPage(PushNew, 'push/new');
+    await click('Create an audience');
+    await waitFor(() => getByText('Create a new audience'));
+    await selectPlatform();
+    await click('Yes');
+    enterName('Fans');
+
+    await click('Use this audience');
+    await waitFor(() => expect(heldAudiences).toHaveLength(2));
+    delete held.push_audiences;
+    for (const index of order) {
+      heldAudiences[index]();
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+
+    await waitFor(() => expect(document.querySelector('[data-modal]')).toBeNull());
+    await waitFor(() => expect(isSelected('Fans')).toBe(true));
+    expect(getRow('Old')).not.toBeNull();
+    expect(audiences).toHaveLength(2);
+    expect(errors).toEqual([]);
+  });
+
+  it('shows the error of the server instead of a blank page if the server can not be reached', async () => {
+    app.serverInfo = { error: 'unable to connect to server', features: {}, parseServerVersion: 'unknown' };
+
+    openPage(PushNew, 'push/new');
+
+    await waitFor(() => getByText('unable to connect to server'));
+    expect(getByText('Reload')).toBeDefined();
+    expect(errors).toEqual([]);
+  });
+
+  describe('with localized messages', () => {
+    beforeEach(() => {
+      app.serverInfo.features.push.localization = true;
+      app.supportedPushLocales = ['de', 'fr'];
+      // The number of devices by locale
+      jest.spyOn(AJAX, 'abortableGet').mockReturnValue({ xhr: {}, promise: Promise.resolve({ de: 1, fr: 2 }) });
+    });
+
+    // Turns localization on or off
+    const toggleLocalization = () =>
+      dispatchMouseEvent(getByText('Localize your message?').closest('.field').querySelector('.switch'), 'click');
+
+    async function addLocalizedMessage(text) {
+      await openForm('push/new?audienceId=everyone');
+      toggleLocalization();
+      await click('Add a Localization');
+      const input = await waitFor(() => {
+        const element = document.querySelector('textarea[placeholder="Type your localized message\u2026"]');
+        expect(element).not.toBeNull();
+        return element;
+      });
+      enterText(input, text);
+    }
+
+    it('sends a localized message', async () => {
+      await addLocalizedMessage('Hallo');
+
+      expect((await sendPush('Hello')).data).toEqual({ alert: 'Hello', 'alert-de': 'Hallo' });
+    });
+
+    it.each([
+      ['removed', () => click('REMOVE')],
+      ['turned off', toggleLocalization],
+    ])('sends no localized message that is %s', async (_, remove) => {
+      await addLocalizedMessage('Hallo');
+
+      await remove();
+
+      expect((await sendPush('Hello')).data).toEqual({ alert: 'Hello' });
+    });
   });
 
   it('keeps the dialog open while an audience is saved, and saves it once', async () => {

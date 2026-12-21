@@ -50,6 +50,8 @@ class PushAudiencesIndex extends DashboardView {
       deletionAudienceId: null,
       deleteionAudienceName: null,
       showCreateAudienceModal: false,
+      createProgress: false,
+      createErrorMessage: '',
     };
   }
 
@@ -201,26 +203,21 @@ class PushAudiencesIndex extends DashboardView {
   }
 
   async createAudience(modalState, { platforms, name, formattedFilters }) {
-    let query = {};
-
-    const parseQuery = await queryFromFilters('_Installation', formattedFilters);
-
-    if (parseQuery && parseQuery.toJSON()) {
-      query = parseQuery.toJSON().where || {};
-    }
-
-    query.deviceType = { $in: platforms };
-    //TODO: handle fail case - need to modify/extend <FormModal> to handle custom footer
-    this.props.pushaudiences
-      .dispatch(PushAudiencesStore.ActionTypes.CREATE, {
+    this.setState({
+      createProgress: true,
+      createErrorMessage: '',
+    });
+    try {
+      const parseQuery = await queryFromFilters('_Installation', formattedFilters);
+      const query = { ...parseQuery.toJSON().where, deviceType: { $in: platforms } };
+      await this.props.pushaudiences.dispatch(PushAudiencesStore.ActionTypes.CREATE, {
         query: JSON.stringify(query),
         name,
-      })
-      .then(() => {
-        this.setState({
-          showCreateAudienceModal: false,
-        });
       });
+      this.setState({ showCreateAudienceModal: false, createProgress: false });
+    } catch (e) {
+      this.setState({ createErrorMessage: e.message, createProgress: false });
+    }
   }
 
   renderContent() {
@@ -232,6 +229,8 @@ class PushAudiencesIndex extends DashboardView {
     const createAudienceModal = this.state.showCreateAudienceModal ? (
       <PushAudienceDialog
         availableDevices={this.state.availableDevices}
+        progress={this.state.createProgress}
+        errorMessage={this.state.createErrorMessage}
         schema={this.schema}
         disableNewSegment={true}
         audienceSize={999999}
@@ -239,6 +238,7 @@ class PushAudiencesIndex extends DashboardView {
         secondaryAction={() => {
           this.setState({
             showCreateAudienceModal: false,
+            createErrorMessage: '',
           });
         }}
       />
