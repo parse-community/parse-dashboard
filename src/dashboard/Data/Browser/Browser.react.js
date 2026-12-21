@@ -146,6 +146,7 @@ class Browser extends DashboardView {
     this.subsection = 'Browser';
     this.noteTimeout = null;
     this.currentQuery = null;
+    this.lastRelationRequest = 0;
     this.filterPreferencesManager = null;
     const limit = window.localStorage?.getItem('browserLimit');
 
@@ -532,7 +533,8 @@ class Browser extends DashboardView {
   }
 
   async prefetchData(props, context) {
-    const filters = this.extractFiltersFromQuery(props);
+    // Requests for the previous view must not change the table anymore
+    const request = ++this.lastRelationRequest;
     const pagination = this.extractPaginationFromQuery(props);
     const { className, entityId, relationName } = props.params;
     const isRelationRoute = entityId && relationName;
@@ -546,8 +548,15 @@ class Browser extends DashboardView {
       const parentObjectQuery = new Parse.Query(className);
       const { useMasterKey } = this.state;
       const parent = await parentObjectQuery.get(entityId, { useMasterKey });
+      if (request !== this.lastRelationRequest) {
+        return;
+      }
       relation = parent.relation(relationName);
     }
+    const filters = this.extractFiltersFromQuery(
+      props,
+      isRelationRoute ? relation.targetClassName : className
+    );
 
     // Use pagination from URL if available, otherwise keep current state or use defaults
     const skip = pagination.skip;
@@ -577,7 +586,8 @@ class Browser extends DashboardView {
     );
   }
 
-  extractFiltersFromQuery(props) {
+  // Reads the filters from the URL, which are for the class of the listed objects if they have no class
+  extractFiltersFromQuery(props, listedClassName) {
     let filters = new List();
     //TODO: url limit issues ( we may want to check for url limit), unlikely but possible to run into
     if (!props || !props.location || !props.location.search) {
@@ -589,11 +599,11 @@ class Browser extends DashboardView {
       queryFilters.forEach(
         filter => {
           // Convert date strings to Parse Date objects for proper Parse query functionality
-          const processedFilter = { ...filter, class: filter.class || props.params.className };
+          const processedFilter = { ...filter, class: filter.class || listedClassName };
 
           // Check the schema to see if this field is a Date type
           const classes = props.schema?.data?.get('classes');
-          const className = processedFilter.class || props.params.className;
+          const className = processedFilter.class;
           const fieldName = processedFilter.field;
 
           if (classes && className && fieldName) {
@@ -1281,6 +1291,11 @@ class Browser extends DashboardView {
     return count;
   }
 
+  // The number of objects that match the filters, or of the values if only unique ones are listed
+  async fetchFilteredCount(source, filters, data) {
+    return this.state.isUnique ? data.length : await this.fetchParseDataCount(source, filters);
+  }
+
   async fetchData(source, filters = new List()) {
     this.loadingFilters = JSON.stringify(filters.toJSON());
     try {
@@ -1291,11 +1306,7 @@ class Browser extends DashboardView {
 
       const filteredCounts = { ...this.state.filteredCounts };
       if (filters.size > 0) {
-        if (this.state.isUnique) {
-          filteredCounts[source] = data.length;
-        } else {
-          filteredCounts[source] = await this.fetchParseDataCount(source, filters);
-        }
+        filteredCounts[source] = await this.fetchFilteredCount(source, filters, data);
       } else {
         delete filteredCounts[source];
       }
@@ -1317,9 +1328,17 @@ class Browser extends DashboardView {
   }
 
   async fetchRelation(relation, filters = new List()) {
+    // Only the last request changes the table, because the filters, order or page can change meanwhile
+    const request = ++this.lastRelationRequest;
     try {
       const data = await this.fetchParseData(relation, filters);
-      const relationCount = await this.fetchRelationCount(relation);
+      const relationCount =
+        filters.size > 0
+          ? await this.fetchFilteredCount(relation, filters, data)
+          : await this.fetchRelationCount(relation);
+      if (request !== this.lastRelationRequest) {
+        return;
+      }
       this.setState({
         relation,
         relationCount,
@@ -1329,6 +1348,9 @@ class Browser extends DashboardView {
         lastMax: this.state.limit,
       });
     } catch (error) {
+      if (request !== this.lastRelationRequest) {
+        return;
+      }
       const msg = typeof error === 'string' ? error : error.message;
       this.setState({
         data: [],
@@ -1683,19 +1705,22 @@ class Browser extends DashboardView {
   }
 
   updateOrdering(ordering) {
-    const source = this.state.relation || this.props.params.className;
+    const { relation } = this.state;
+    const { className } = this.props.params;
+    // While the table loads, only the URL has the current filters
+    const filters = this.extractFiltersFromQuery(
+      this.props,
+      relation ? relation.targetClassName : className
+    );
     this.setState(
       {
         ordering: ordering,
         selection: {},
       },
-      () => this.fetchData(source, this.state.filters)
+      () =>
+        relation ? this.fetchRelation(relation, filters) : this.fetchData(className, filters)
     );
-    ColumnPreferences.getColumnSort(
-      ordering,
-      this.context.applicationId,
-      this.props.params.className
-    );
+    ColumnPreferences.getColumnSort(ordering, this.context.applicationId, className);
   }
 
   getRelationURL() {
