@@ -49,6 +49,8 @@ let appCount = 0;
 // The schemas and the rows of the class Item on the server
 let schemas;
 let rows;
+// The IDs of the rows of the class Item in a relation, by the ID of the object with the relation and the field
+let relations;
 let otherRows;
 // Whether the server rejects queries for the class Other
 let isRejected;
@@ -72,10 +74,18 @@ function handleError(event) {
   errors.push(event.error.message);
 }
 
-// The rows of the class Item that match a condition like `{ count: { $gt: 1 } }` at any level of the query
+// The rows of the class Item that match an ID, a relation and a condition like `{ count: { $gt: 1 } }` at any level of
+// the query
 function getMatchingRows(where) {
-  const limit = JSON.stringify(where).match(/"count":\{"\$gt":(\d+)\}/)?.[1];
-  return limit ? rows.filter(({ count }) => count > Number(limit)) : rows;
+  const json = JSON.stringify(where);
+  const limit = json.match(/"count":\{"\$gt":(\d+)\}/)?.[1];
+  const [, owner, key] = json.match(/"\$relatedTo":\{"object":\{[^}]*"objectId":"(\w+)"\},"key":"(\w+)"\}/) ?? [];
+  return rows.filter(
+    ({ objectId, count }) =>
+      (typeof where.objectId !== 'string' || objectId === where.objectId) &&
+      (!limit || count > Number(limit)) &&
+      (!owner || relations[`${owner}.${key}`].includes(objectId))
+  );
 }
 
 // Answers the requests of the Parse SDK like Parse Server does
@@ -213,6 +223,7 @@ beforeEach(() => {
   ];
   config = { params: { list: ['a'] }, masterKeyOnly: {} };
   otherRows = [];
+  relations = {};
   isRejected = false;
   savedRows = [];
   heldResponses = null;
@@ -684,7 +695,19 @@ describe('Data browser', () => {
       schemas.Other.fields.items = { type: 'Relation', targetClass: 'Item' };
       otherRows = [{ objectId: 'other1', items: { __type: 'Relation', className: 'Item' } }];
       rows.push({ objectId: 'idC', name: 'C', count: 3 });
+      relations['other1.items'] = ['idA', 'idB', 'idC'];
     });
+
+    // Clicks the arrow of the cell with the text in the row with the name
+    function clickArrow(text, name) {
+      const row = [...container.querySelectorAll('.tableRow')].find(
+        element => !name || element.textContent.match(/[ABC]/)?.[0] === name
+      );
+      const cell = [...row.querySelectorAll('*')].find(element => element.textContent === text);
+      dispatchMouseEvent(cell.parentElement.querySelector('a'), 'click');
+    }
+
+    const getUrl = () => window.location.pathname + window.location.search;
 
     // Opens the relation with a filter in the URL
     function showRelation({ filter, Router } = {}) {
@@ -812,6 +835,150 @@ describe('Data browser', () => {
       await new Promise(resolve => setTimeout(resolve, 50));
 
       expect(getByText('3 objects • Public Read and Write enabled')).toBeDefined();
+    });
+
+    it('are left for the previous page with the back button after a refresh', async () => {
+      window.history.pushState(null, '', '/apps/App/browser/Other');
+      showBrowser({ Router: BrowserRouter, path: '/apps/App/browser/Other' });
+      await waitFor(() => getByText('View relation'));
+      clickArrow('View relation');
+      await waitFor(() => expect(getNames()).toEqual(['A', 'B', 'C']));
+      await click('Refresh');
+      await waitFor(() => expect(getNames()).toEqual(['A', 'B', 'C']));
+
+      window.history.back();
+
+      await waitFor(() => expect(getUrl()).toBe('/apps/App/browser/Other'));
+      await waitFor(() => getByText('1 object • Public Read and Write enabled'));
+      await waitFor(() => expect(container.querySelectorAll('.tableRow')).toHaveLength(1));
+      expect(getByText('View relation')).toBeDefined();
+    });
+
+    it('are the ones of the URL after going back from the relation of a listed object', async () => {
+      schemas.Item.fields.similar = { type: 'Relation', targetClass: 'Item' };
+      rows.forEach(row => (row.similar = { __type: 'Relation', className: 'Item' }));
+      relations['idA.similar'] = ['idB', 'idC'];
+      relations['idB.similar'] = ['idC'];
+      const path = '/apps/App/browser/Item/idA/similar';
+      window.history.pushState(null, '', path);
+      showBrowser({ Router: BrowserRouter, path });
+      await waitFor(() => expect(getNames()).toEqual(['B', 'C']));
+      clickArrow('View relation', 'B');
+      await waitFor(() => expect(getNames()).toEqual(['C']));
+
+      window.history.back();
+
+      await waitFor(() => expect(getNames()).toEqual(['B', 'C']));
+      expect(getUrl()).toBe(path);
+      expect(getByText('\'similar\' on idA')).toBeDefined();
+    });
+
+    it.each(['Refresh', 'name'])(
+      'are the ones of the URL after going back to another relation and clicking %s while it is loading',
+      async text => {
+        schemas.Item.fields.similar = { type: 'Relation', targetClass: 'Item' };
+        rows.forEach(row => (row.similar = { __type: 'Relation', className: 'Item' }));
+        relations['idA.similar'] = ['idB'];
+        showRelation({ Router: BrowserRouter });
+        await waitFor(() => expect(getNames()).toEqual(['A', 'B', 'C']));
+        clickArrow('View relation', 'A');
+        await waitFor(() => expect(getNames()).toEqual(['B']));
+        heldResponses = [];
+
+        window.history.back();
+        // The object with the relation of the URL is loading
+        await waitFor(() => expect(heldResponses).toHaveLength(1));
+        const { calls } = Parse.CoreManager.getRESTController().request.mock;
+        const requestCount = calls.length;
+        await click(text);
+        const held = heldResponses;
+        heldResponses = null;
+        held.forEach(release => release());
+
+        await waitFor(() => expect(getNames()).toEqual(['A', 'B', 'C']));
+        expect(getByText('\'items\' on other1')).toBeDefined();
+        if (text === 'name') {
+          // The relation of the URL is loaded in the new order
+          const queries = calls.slice(requestCount).filter(([, path, data]) => path === 'classes/Item' && !data.count);
+          expect(queries.some(([, , data]) => /^-?name$/.test(data.order))).toBe(true);
+        }
+      }
+    );
+
+    it('are not shown anymore if the object with the relation of the URL is gone after going back', async () => {
+      schemas.Item.fields.similar = { type: 'Relation', targetClass: 'Item' };
+      rows.forEach(row => (row.similar = { __type: 'Relation', className: 'Item' }));
+      relations['idA.similar'] = ['idB'];
+      showRelation({ Router: BrowserRouter });
+      await waitFor(() => expect(getNames()).toEqual(['A', 'B', 'C']));
+      clickArrow('View relation', 'A');
+      await waitFor(() => expect(getNames()).toEqual(['B']));
+      isRejected = true;
+
+      window.history.back();
+
+      await waitFor(() => getByText('Server error.'));
+      expect(container.querySelectorAll('.tableRow')).toHaveLength(0);
+    });
+
+    it('are loaded again for another app with the same IDs', async () => {
+      const getParentLoads = () =>
+        Parse.CoreManager.getRESTController().request.mock.calls.filter(
+          ([, path, data]) => path === 'classes/Other' && data.where?.objectId === 'other1'
+        ).length;
+      showRelation({ Router: BrowserRouter });
+      await waitFor(() => expect(getNames()).toEqual(['A', 'B', 'C']));
+      expect(getParentLoads()).toBe(1);
+
+      heldResponses = [];
+      window.history.pushState(null, '', '/apps/App2/browser/Other/other1/items');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+
+      await waitFor(() => expect(getParentLoads()).toBe(2));
+      // The objects of the previous app are not shown while the relation of the URL loads
+      await waitFor(() => expect(getNames()).toEqual([]));
+      const held = heldResponses;
+      heldResponses = null;
+      held.forEach(release => release());
+      await waitFor(() => expect(getNames()).toEqual(['A', 'B', 'C']));
+    });
+
+    it('stay after going back from a filter that was applied twice', async () => {
+      showRelation({ Router: BrowserRouter });
+      await waitFor(() => getByText('3 objects'));
+      await setMinimum(1);
+      await waitFor(() => getByText('2 objects'));
+      const url = getUrl();
+      const { length } = window.history;
+      await click('Filtered');
+      await click('Apply');
+      await waitFor(() => expect(window.history).toHaveLength(length + 1));
+      // The filter is loaded again before going back
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      window.history.back();
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      expect(getUrl()).toBe(url);
+      expect(getByText('\'items\' on other1')).toBeDefined();
+      expect(getNames()).toEqual(['B', 'C']);
+    });
+
+    it('are filtered by the filter in the URL after a refresh while the filter is loading', async () => {
+      showRelation({ Router: BrowserRouter });
+      await waitFor(() => getByText('3 objects'));
+      heldResponses = [];
+      await setMinimum(2);
+      const filtered = heldResponses;
+      heldResponses = null;
+
+      await click('Refresh');
+      await waitFor(() => getByText('1 object'));
+      filtered.forEach(release => release());
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      expect(getNames()).toEqual(['C']);
+      expect(getUrl()).toContain('filters=');
     });
 
     it('are replaced by a hint if the relation is empty', async () => {

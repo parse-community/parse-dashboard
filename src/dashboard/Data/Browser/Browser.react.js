@@ -310,12 +310,6 @@ class Browser extends DashboardView {
     this.importDialogRef = null;
 
     this.dataBrowserRef = React.createRef();
-
-    window.addEventListener('popstate', () => {
-      this.setState({
-        relation: null,
-      });
-    });
   }
 
   componentWillMount() {
@@ -417,10 +411,12 @@ class Browser extends DashboardView {
       this.props.params.appId !== nextProps.params.appId ||
       this.props.params.className !== nextProps.params.className ||
       this.props.location.search !== nextProps.location.search ||
+      this.props.params?.entityId !== nextProps.params?.entityId ||
       this.props.params?.relationName !== nextProps.params?.relationName
     ) {
       if (this.props.params.appId !== nextProps.params.appId || !this.props.params.className) {
-        this.setState({ counts: {} });
+        // The objects of the previous app must not stay, because they could be changed or deleted
+        this.setState({ counts: {}, relation: null, data: null });
         Parse.Object._clearAllState();
 
         nextProps.schema
@@ -543,11 +539,22 @@ class Browser extends DashboardView {
     const query = new URLSearchParams(props.location.search);
     const isEditFilterMode = query.get('editFilter') === 'true';
 
-    let relation = this.state.relation;
-    if (isRelationRoute && !relation) {
+    // The relation of another app isn't the one of the URL, also with the same IDs
+    let relation = props.params.appId === this.props.params.appId ? this.state.relation : null;
+    if (isRelationRoute && !this.isRelationOfURL(relation, props)) {
       const parentObjectQuery = new Parse.Query(className);
       const { useMasterKey } = this.state;
-      const parent = await parentObjectQuery.get(entityId, { useMasterKey });
+      let parent;
+      try {
+        parent = await parentObjectQuery.get(entityId, { useMasterKey });
+      } catch (error) {
+        if (request === this.lastRelationRequest) {
+          // The objects of the previous view must not stay, because they could be changed or deleted
+          this.setState({ data: [], relation: null, selection: {} });
+          this.showNote(error.message, true);
+        }
+        return;
+      }
       if (request !== this.lastRelationRequest) {
         return;
       }
@@ -583,6 +590,16 @@ class Browser extends DashboardView {
           }
         }
       }
+    );
+  }
+
+  // Whether the relation is the one of the URL, which it isn't while another one loads after a step in the history
+  isRelationOfURL(relation, props = this.props) {
+    const { className, entityId, relationName } = props.params;
+    return (
+      relation?.parent.className === className &&
+      relation.parent.id === entityId &&
+      relation.key === relationName
     );
   }
 
@@ -1190,9 +1207,14 @@ class Browser extends DashboardView {
       selection: {},
       editCloneRows: null,
     };
-    if (relation) {
+    if (this.props.params.relationName) {
       this.setState(initialState);
-      this.setRelation(relation, prevFilters);
+      if (this.isRelationOfURL(relation)) {
+        // The URL has the filters that are loading, and stays the same so that the history doesn't change
+        this.fetchRelation(relation, this.extractFiltersFromQuery(this.props, relation.targetClassName));
+      } else {
+        this.prefetchData(this.props, this.context);
+      }
     } else {
       this.setState({
         ...initialState,
@@ -1706,7 +1728,13 @@ class Browser extends DashboardView {
 
   updateOrdering(ordering) {
     const { relation } = this.state;
-    const { className } = this.props.params;
+    const { className, relationName } = this.props.params;
+    // The order is saved first, so that a relation that loads after a step in the history is sorted by it
+    ColumnPreferences.getColumnSort(ordering, this.context.applicationId, className);
+    if (relationName && !this.isRelationOfURL(relation)) {
+      this.prefetchData(this.props, this.context);
+      return;
+    }
     // While the table loads, only the URL has the current filters
     const filters = this.extractFiltersFromQuery(
       this.props,
@@ -1720,7 +1748,6 @@ class Browser extends DashboardView {
       () =>
         relation ? this.fetchRelation(relation, filters) : this.fetchData(className, filters)
     );
-    ColumnPreferences.getColumnSort(ordering, this.context.applicationId, className);
   }
 
   getRelationURL() {
