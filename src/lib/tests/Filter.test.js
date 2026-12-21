@@ -28,6 +28,11 @@ const schema = {
     editor: { type: 'Pointer', targetClass: '_User' },
     parent: { type: 'Pointer', targetClass: 'Item' },
   },
+  Note: {
+    name: { type: 'String' },
+    count: { type: 'String' },
+    item: { type: 'Pointer', targetClass: 'Item' },
+  },
 };
 // The data browser shows a date as a JavaScript date
 const date = new Date('2020-01-01T00:00:00.000Z');
@@ -47,11 +52,11 @@ afterEach(() => {
   root.unmount();
 });
 
-// Changes the field of a filter, and returns the filters before and after the change
-function changeField(field, constraint, compareTo, newField) {
-  let changeFieldOfRow;
+// Changes the field or the class of a filter, and returns the filters before and after the change
+function changeFilter(field, constraint, compareTo, change, other = {}) {
+  let row;
   let newFilters;
-  const filters = new List([new Map({ class: 'Item', field, constraint, compareTo })]);
+  const filters = new List([new Map({ class: 'Item', field, constraint, compareTo, ...other })]);
   flushSync(() =>
     root.render(
       <CurrentApp.Provider value={{}}>
@@ -61,17 +66,20 @@ function changeField(field, constraint, compareTo, newField) {
           allClasses={schema}
           filters={filters}
           onChange={changedFilters => (newFilters = changedFilters)}
-          renderRow={({ key, onChangeField }) => {
-            changeFieldOfRow = onChangeField;
-            return <div key={key} />;
+          renderRow={props => {
+            row = props;
+            return <div key={props.key} />;
           }}
         />
       </CurrentApp.Provider>
     )
   );
-  changeFieldOfRow(newField);
+  change(row);
   return [filters, newFilters];
 }
+
+const changeField = (field, constraint, compareTo, newField) =>
+  changeFilter(field, constraint, compareTo, row => row.onChangeField(newField));
 
 describe('Filter', () => {
   it.each([
@@ -111,5 +119,40 @@ describe('Filter', () => {
     const [filters, newFilters] = changeField(field, constraint, compareTo, field);
 
     expect(newFilters).toBe(filters);
+  });
+
+  describe('changing the class', () => {
+    const changeClass = (field, constraint, compareTo, newClass, other) =>
+      changeFilter(field, constraint, compareTo, row => row.onChangeClass(newClass), other);
+
+    // The data browser changes the class to the same class if its input is only left
+    it('does not change the filter if the class stays the same', () => {
+      const [filters, newFilters] = changeClass('name', 'matches', '^A', 'Item', { modifiers: 'i' });
+
+      expect(newFilters).toBe(filters);
+    });
+
+    it('keeps the value and the options of a regular expression for the same field', () => {
+      const [, filters] = changeClass('name', 'matches', '^A', 'Note', { modifiers: 'i' });
+
+      expect(filters.get(0).toObject()).toEqual({
+        class: 'Note',
+        field: 'name',
+        constraint: 'matches',
+        compareTo: '^A',
+        modifiers: 'i',
+      });
+    });
+
+    it.each([
+      ['a field of the same type', 'name', 'eq', 'a', { field: 'name', constraint: 'eq', compareTo: 'a' }],
+      ['a field of another type', 'count', 'eq', 5, { field: 'count', constraint: 'eq', compareTo: '' }],
+      ['a field without the condition', 'count', 'gt', 5, { field: 'count', constraint: 'exists', compareTo: '' }],
+      ['no such field', 'title', 'eq', 'a', { field: 'name', constraint: 'eq', compareTo: '' }],
+    ])('keeps the value only if the field can have it, if the new class has %s', (_, field, constraint, compareTo, expected) => {
+      const [, filters] = changeClass(field, constraint, compareTo, 'Note');
+
+      expect(filters.get(0).toObject()).toEqual({ class: 'Note', ...expected });
+    });
   });
 });
