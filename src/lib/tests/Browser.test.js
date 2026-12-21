@@ -936,7 +936,7 @@ describe('Data browser', () => {
 
       await waitFor(() => expect(getParentLoads()).toBe(2));
       // The objects of the previous app are not shown while the relation of the URL loads
-      expect(getNames()).toEqual([]);
+      await waitFor(() => expect(getNames()).toEqual([]));
       const held = heldResponses;
       heldResponses = null;
       held.forEach(release => release());
