@@ -1,3 +1,10 @@
+## [10.0.1-alpha.23](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.22...10.0.1-alpha.23) (2026-12-20)
+
+
+### Bug Fixes
+
+* Dashboard keeps opening a data browser page that crashed, even if another class is opened ([#3584](https://github.com/parse-community/parse-dashboard/issues/3584)) ([2b214e7](https://github.com/parse-community/parse-dashboard/commit/2b214e7281e55ef4f6b764171d5f61c7fda1d168))
+
 ## [10.0.1-alpha.22](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.21...10.0.1-alpha.22) (2026-12-20)
 
 
