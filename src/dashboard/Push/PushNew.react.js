@@ -227,14 +227,18 @@ class PushNew extends DashboardView {
       }
     });
 
+    const audience_id = changes.audience_id;
     const body = {
       data: payload,
-      where: changes.target || new Parse.Query(Parse.Installation),
+      // The form keeps the target of an audience that is not saved after another one is selected
+      where:
+        audience_id === PushConstants.NEW_SEGMENT_ID
+          ? changes.target
+          : new Parse.Query(Parse.Installation),
       push_time,
     };
     Object.assign(body, extractExpiration(changes));
 
-    const audience_id = changes.audience_id;
     // Only set the audience ID if it is a saved audience.
     if (audience_id != PushConstants.NEW_SEGMENT_ID && audience_id != 'everyone') {
       body.audience_id = audience_id;

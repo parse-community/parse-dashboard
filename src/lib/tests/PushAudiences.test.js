@@ -49,8 +49,10 @@ let container;
 let root;
 let app;
 let appCount = 0;
-// The audiences that were created, the pushes that were sent, and the queries of the counted devices
+// The audiences that were created, the ids of the ones that were deleted, the pushes that were sent, and the
+// queries of the counted devices
 let audiences;
+let deletions;
 let pushes;
 let counts;
 // The number of requests that are not answered yet, also of the previous tests
@@ -87,18 +89,30 @@ async function answer(method, path, data) {
   if (route === 'push_audiences') {
     if (method === 'POST') {
       audiences.push({ name: data.name, query: JSON.parse(data.query) });
+      return { objectId: `audience${audiences.length}`, createdAt: new Date().toISOString() };
     }
     return { results: [] };
   }
+  if (method === 'DELETE' && route.startsWith('push_audiences/')) {
+    deletions.push(route.split('/')[1]);
+    return {};
+  }
+  if (route === 'classes/_Audience') {
+    // The query of an audience is stored as text
+    const { objectId } = data.where;
+    const audience = audiences.find((_, index) => objectId === `audience${index + 1}`);
+    return { results: audience ? [{ objectId, query: JSON.stringify(audience.query) }] : [] };
+  }
   if (route === 'classes/_Installation') {
-    counts.push(data.where);
+    const where = typeof data.where === 'string' ? JSON.parse(data.where) : data.where;
+    counts.push(where);
     if (heldCounts) {
       await new Promise(resolve => heldCounts.push(resolve));
     }
     if (isCountRejected) {
       throw new Parse.Error(Parse.Error.INVALID_QUERY, 'Regular expression is invalid.');
     }
-    return { results: [], count: sizes[data.where.appVersion] ?? size };
+    return { results: [], count: sizes[where.appVersion] ?? size };
   }
   if (route === 'push') {
     pushes.push(data);
@@ -211,6 +225,7 @@ function enterName(name) {
 
 beforeEach(() => {
   audiences = [];
+  deletions = [];
   pushes = [];
   counts = [];
   heldCounts = null;
@@ -453,23 +468,91 @@ describe('Push audiences', () => {
       expect(errors).toEqual([]);
     }
   );
+
+  it('shows the size of a new audience, and deletes it', async () => {
+    await openDialog();
+    await selectPlatform();
+    enterName('Fans');
+    await click('Use this audience');
+
+    await waitFor(() => expect(document.querySelector('.colSize').textContent).toBe(`${size}`));
+    dispatchMouseEvent(document.querySelector('.removeIcon'), 'click');
+    await waitFor(() => getByText('Delete Audience'));
+    await click('Delete');
+
+    await waitFor(() => expect(deletions).toEqual(['audience1']));
+    await waitFor(() => getByText('No push audiences to display yet.'));
+  });
 });
 
 describe('Send a push', () => {
-  it('sends a push to the devices of an audience that is not saved', async () => {
+  const getRow = name => getByText(name).closest('label');
+  const getRowSize = name => getRow(name).querySelector('.col2').textContent;
+
+  async function openNewAudience() {
     openPage(PushNew, 'push/new');
     await click('Create an audience');
     await waitFor(() => getByText('Create a new audience'));
     await selectPlatform();
+  }
+
+  it('sends a push to the devices of an audience that is not saved', async () => {
+    await openNewAudience();
     await click('Use this audience');
     // The query of the push is built again once the devices of the audience are counted
-    await waitFor(() => expect(getByText('New Segment').closest('label').querySelector('.col2').textContent).toBe('3'));
+    await waitFor(() => expect(getRowSize('New Segment')).toBe(`${size}`));
     await waitForAnswers();
     enterText(document.querySelector('textarea'), 'Hello');
 
     await click('Send push');
 
     await waitFor(() => expect(pushes).toEqual([expect.objectContaining({ where: iosQuery })]));
+  });
+
+  it('sends a push to the devices of a new audience that is saved, also before they are counted', async () => {
+    await openNewAudience();
+    dispatchMouseEvent(document.getElementById('audience_radio_everyone'), 'click');
+    await waitForAnswers();
+    await click('Yes');
+    enterName('Fans');
+    heldCounts = [];
+    await click('Use this audience');
+    await waitFor(() => expect(() => getByText('Create a new audience')).toThrow());
+    enterText(document.querySelector('textarea'), 'Hello');
+
+    expect(getRow('Fans').querySelector('input').checked).toBe(true);
+    await click('Send push');
+
+    const push = { audience_id: 'audience1', where: iosQuery };
+    await waitFor(() => expect(pushes).toEqual([expect.objectContaining(push)]));
+  });
+
+  it('sends a push to every device if everyone is selected after a new audience', async () => {
+    await openNewAudience();
+    await click('Use this audience');
+    await waitFor(() => expect(getRowSize('New Segment')).toBe(`${size}`));
+    await waitForAnswers();
+    dispatchMouseEvent(document.getElementById('audience_radio_everyone'), 'click');
+    enterText(document.querySelector('textarea'), 'Hello');
+
+    await click('Send push');
+
+    await waitFor(() => expect(pushes).toEqual([expect.objectContaining({ where: {} })]));
+  });
+
+  it('counts the devices of an audience again after it is edited', async () => {
+    await openNewAudience();
+    const condition = await addCondition('appVersion', 'equals');
+    await enterValue(condition, '1');
+    await click('Use this audience');
+    await waitFor(() => expect(getRowSize('New Segment')).toBe(`${sizes['1']}`));
+
+    await click('Edit audience');
+    await waitFor(() => expect(getValue(0)).toBe('1'));
+    await enterValue(0, '1.0');
+    await click('Use this audience');
+
+    await waitFor(() => expect(getRowSize('New Segment')).toBe(`${sizes['1.0']}`));
   });
 });
 

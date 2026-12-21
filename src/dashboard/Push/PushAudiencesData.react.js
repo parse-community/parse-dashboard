@@ -81,13 +81,6 @@ export default class PushAudiencesData extends React.Component {
     });
   }
 
-  shouldComponentUpdate(nextProps, nextState) {
-    if (!nextState.newlyCreatedSegment && this.state.newlyCreatedSegment) {
-      return false;
-    }
-    return true;
-  }
-
   handleShowMoreClick() {
     this.setState({ loading: true });
     this.props.pushAudiencesStore
@@ -149,12 +142,11 @@ export default class PushAudiencesData extends React.Component {
           name,
         })
         .then(
-          () => {
-            const stateSettings = {};
-            stateSettings[modalState] = false;
-            stateSettings.newlyCreatedSegment = true;
-            stateSettings.createProgress = false;
-            this.setState(stateSettings);
+          store => {
+            // The store adds the new audience as the first one
+            const audience = store.get('audiences').first();
+            this.props.onChange(audience.objectId, audience.query);
+            this.setState({ [modalState]: false, createProgress: false });
           },
           e => {
             this.setState({
@@ -258,9 +250,6 @@ export default class PushAudiencesData extends React.Component {
     if (this.newlyCreatedTempSegment) {
       _current = PushConstants.NEW_SEGMENT_ID;
       this.newlyCreatedTempSegment = false;
-    } else if (this.state.newlyCreatedSegment) {
-      _current = audiences.get(0).objectId;
-      this.setState({ newlyCreatedSegment: false });
     } else {
       _current = current;
     }

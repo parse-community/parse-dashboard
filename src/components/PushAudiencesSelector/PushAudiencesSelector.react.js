@@ -31,7 +31,8 @@ const PushAudiencesOptions = ({ current, onChange, onEditAudience, schema, audie
       return (
         <PushAudiencesOption
           icon={icon}
-          key={objectId}
+          // The devices of an audience that is not saved are counted again after it is edited
+          key={objectId === PushConstants.NEW_SEGMENT_ID ? JSON.stringify(query) : objectId}
           id={objectId}
           name={name}
           query={query}
