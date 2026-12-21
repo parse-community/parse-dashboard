@@ -72,6 +72,12 @@ function handleError(event) {
   errors.push(event.error.message);
 }
 
+// The rows of the class Item that match a condition like `{ count: { $gt: 1 } }` at any level of the query
+function getMatchingRows(where) {
+  const limit = JSON.stringify(where).match(/"count":\{"\$gt":(\d+)\}/)?.[1];
+  return limit ? rows.filter(({ count }) => count > Number(limit)) : rows;
+}
+
 // Answers the requests of the Parse SDK like Parse Server does
 async function request(method, path, data) {
   const appId = Parse.applicationId;
@@ -114,7 +120,10 @@ async function request(method, path, data) {
     return schemas[className];
   }
   if (path === 'classes/Item') {
-    return data.count ? { results: [], count: rows.length } : { results: rows };
+    const results = getMatchingRows(data.where);
+    return data.count
+      ? { results: [], count: results.length }
+      : { results: results.slice(data.skip ?? 0) };
   }
   if (path === 'classes/Other') {
     if (isRejected && !data.count) {
@@ -151,11 +160,12 @@ function getDialogField(selector) {
   return field;
 }
 
-function showBrowser({ Router = MemoryRouter } = {}) {
+function showBrowser({ Router = MemoryRouter, path = '/apps/App/browser/Item' } = {}) {
   root.render(
-    <Router initialEntries={['/apps/App/browser/Item']}>
+    <Router initialEntries={[path]}>
       <CurrentApp.Provider value={app}>
         <Routes>
+          <Route path="/apps/:appId/browser/:className/:entityId/:relationName" element={<Browser />} />
           <Route path="/apps/:appId/browser/:className" element={<Browser />} />
           <Route path="/apps/:appId/browser" element={<Browser />} />
         </Routes>
@@ -661,6 +671,109 @@ describe('Data browser', () => {
       await waitFor(() => expect(savedRows).not.toEqual([]));
 
       expect(savedRows[0].idA.others.objects).toHaveLength(150);
+    });
+  });
+
+  describe('the objects of a relation', () => {
+    const getNames = () => [...container.querySelectorAll('.tableRow')].map(row => row.textContent.match(/[ABC]/)[0]);
+
+    beforeEach(() => {
+      schemas.Other.fields.items = { type: 'Relation', targetClass: 'Item' };
+      otherRows = [{ objectId: 'other1', items: { __type: 'Relation', className: 'Item' } }];
+      rows.push({ objectId: 'idC', name: 'C', count: 3 });
+    });
+
+    // Opens the relation with a filter in the URL
+    function showRelation({ filter, Router } = {}) {
+      const query = filter ? `?filters=${encodeURIComponent(JSON.stringify([filter]))}` : '';
+      const path = `/apps/App/browser/Other/other1/items${query}`;
+      window.history.pushState(null, '', path);
+      showBrowser({ Router, path });
+    }
+
+    // Sets a filter in the menu of a cell, which is loaded when it is set and when the URL changes
+    async function setMinimum(count) {
+      dispatchMouseEvent(getByText(`${count}`), 'contextmenu');
+      dispatchMouseEvent(await waitFor(() => getByText('Set filter')), 'mouseover');
+      await click(`count greater than ${count}`);
+      if (heldResponses) {
+        await waitFor(() => expect(heldResponses).toHaveLength(2));
+      }
+    }
+
+    it.each([
+      ['with', { class: 'Item' }],
+      ['without', {}],
+    ])('are filtered and counted if the URL has a filter %s a class', async (_, filter) => {
+      showRelation({ filter: { ...filter, field: 'count', constraint: 'gt', compareTo: 1 } });
+
+      await waitFor(() => getByText('2 objects'));
+
+      expect(getNames()).toEqual(['B', 'C']);
+    });
+
+    it('are filtered and counted if a filter is set in the menu of a cell', async () => {
+      showRelation();
+      await waitFor(() => getByText('3 objects'));
+
+      await setMinimum(2);
+
+      await waitFor(() => getByText('1 object'));
+      expect(getNames()).toEqual(['C']);
+    });
+
+    it('are counted by their unique values', async () => {
+      rows[2].count = 2;
+      showRelation({ filter: { class: 'Item', field: 'count', constraint: 'unique' } });
+
+      await waitFor(() => getByText('2 objects'));
+    });
+
+    it('are all listed if a filter is removed with the back button while it is loading', async () => {
+      showRelation({ Router: BrowserRouter });
+      await waitFor(() => getByText('3 objects'));
+      heldResponses = [];
+      await setMinimum(2);
+      const filtered = heldResponses;
+      heldResponses = null;
+
+      window.history.back();
+      await waitFor(() => getByText('3 objects'));
+      await waitFor(() => expect(getNames()).toEqual(['A', 'B', 'C']));
+      filtered.forEach(release => release());
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      expect(getNames()).toEqual(['A', 'B', 'C']);
+    });
+
+    it('are listed from the first page if a filter is set on another page', async () => {
+      window.localStorage.setItem('browserLimit', '2');
+      showRelation();
+      await waitFor(() => getByText('3 objects'));
+      await click('⮕');
+      heldResponses = [];
+      await setMinimum(1);
+
+      // The response for the first page arrives before the one for the other page
+      heldResponses[1]();
+      await waitFor(() => expect(getNames()).toEqual(['B', 'C']));
+      heldResponses[0]();
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      expect(getNames()).toEqual(['B', 'C']);
+    });
+
+    it('are replaced by a hint if the relation is empty', async () => {
+      rows = [];
+      showRelation();
+
+      await waitFor(() => getByText('This relation has no rows. Attach existing rows or create row.'));
+    });
+
+    it('are replaced by a hint if none matches the filter', async () => {
+      showRelation({ filter: { class: 'Item', field: 'count', constraint: 'gt', compareTo: 5 } });
+
+      await waitFor(() => getByText('No rows of this relation match the filter.'));
     });
   });
 

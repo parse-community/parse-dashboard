@@ -26,6 +26,7 @@ describe('queryFromFilters', () => {
     jest.spyOn(Parse.Schema, 'all').mockResolvedValue([
       { className: 'Item', fields: { owner: { type: 'Pointer', targetClass: 'Owner' } } },
       { className: 'Owner', fields: { tags: { type: 'Array' } } },
+      { className: 'Review', fields: { item: { type: 'Pointer', targetClass: 'Item' } } },
     ]);
   });
 
@@ -106,19 +107,48 @@ describe('queryFromFilters', () => {
     });
   });
 
-  it('keeps every condition for one field of the objects in a relation', async () => {
-    const parent = Parse.Object.fromJSON({ className: 'List', objectId: 'list1' });
-    const relation = new Parse.Relation(parent, 'items');
+  describe('for a relation', () => {
+    const relation = new Parse.Relation(Parse.Object.fromJSON({ className: 'List', objectId: 'list1' }), 'items');
     relation.targetClassName = 'Item';
+    const relatedTo = relation.query().toJSON().where;
 
-    const query = await queryFromFilters(
-      relation,
-      toFilters([['tags', 'containsString', 'a'], ['tags', 'containsString', 'b']]).map(filter => filter.delete('class'))
-    );
+    it.each([
+      ['a condition', [['age', 'gt', 5]], { ...relatedTo, age: { $gt: 5 } }],
+      ['a condition without a class', [['age', 'gt', 5, { class: undefined }]], { ...relatedTo, age: { $gt: 5 } }],
+      [
+        // Parse Server rejects a query with $relatedTo next to $and
+        'every condition for one field',
+        [['tags', 'containsString', 'a'], ['tags', 'containsString', 'b']],
+        { $and: [{ ...relatedTo, tags: 'a' }, { tags: 'b' }] },
+      ],
+      [
+        'a condition for a class that the objects point to',
+        [['tags', 'containsString', 'a', { class: 'Owner' }]],
+        { $and: [{ owner: { $inQuery: { className: 'Owner', where: { tags: 'a' } } } }, relatedTo] },
+      ],
+      [
+        'a condition for a class that points to the objects',
+        [['stars', 'gt', 3, { class: 'Review' }]],
+        {
+          $and: [
+            {
+              objectId: {
+                $select: { key: 'item.objectId', query: { className: 'Review', where: { stars: { $gt: 3 } } } },
+              },
+            },
+            relatedTo,
+          ],
+        },
+      ],
+    ])('applies %s in a subquery', async (_, conditions, where) => {
+      // Parse Server may take a page of the relation before it applies conditions that are not in a subquery
+      expect(await getWhere(conditions, relation)).toEqual({
+        objectId: { $select: { key: 'objectId', query: { className: 'Item', where } } },
+      });
+    });
 
-    // Parse Server rejects a query with $relatedTo next to $and
-    expect(query.toJSON().where).toEqual({
-      $and: [{ ...relation.query().toJSON().where, tags: 'a' }, { tags: 'b' }],
+    it('needs no subquery without a condition', async () => {
+      expect(await getWhere([], relation)).toEqual(relatedTo);
     });
   });
 });

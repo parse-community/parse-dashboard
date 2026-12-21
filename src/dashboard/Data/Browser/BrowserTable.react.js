@@ -555,7 +555,11 @@ export default class BrowserTable extends React.Component {
               {this.props.relation ? (
                 <EmptyState
                   title="No data to display"
-                  description="This relation has no rows. Attach existing rows or create row."
+                  description={
+                    this.props.filters.size > 0
+                      ? 'No rows of this relation match the filter.'
+                      : 'This relation has no rows. Attach existing rows or create row.'
+                  }
                   cta={`Create ${this.props.relation.targetClassName} and attach`}
                   action={this.props.onAddRow}
                   secondaryCta={`Attach existing rows from ${this.props.relation.targetClassName}`}

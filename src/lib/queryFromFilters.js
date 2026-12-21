@@ -7,14 +7,18 @@
  */
 import Parse from 'parse';
 
-export default async function queryFromFilters(className, filters) {
-  let primaryQuery;
+/**
+ * Creates the query for the objects that match the filters.
+ *
+ * @param {string|Parse.Relation} source - The class or the relation whose objects are filtered
+ * @param {List<Map>} filters - The filters, each for the objects or for a class related by a pointer
+ * @returns {Promise<Parse.Query>} The query, which can be sorted and split into pages
+ */
+export default async function queryFromFilters(source, filters) {
+  const isRelation = source instanceof Parse.Relation;
+  const primaryQuery = isRelation ? source.query() : new Parse.Query(source);
+  const { className } = primaryQuery;
   const querieslist = [];
-  if (typeof className === 'string') {
-    primaryQuery = new Parse.Query(className);
-  } else if (typeof className === 'object' && className instanceof Parse.Relation) {
-    primaryQuery = className.query();
-  }
 
   const queries = {};
   for (const filter of filters) {
@@ -34,12 +38,7 @@ export default async function queryFromFilters(className, filters) {
       const allClassesSchema = await fetchAllSchemas();
       await Promise.all(
         Object.keys(queries).map(async filterClassName => {
-          let tempquery;
-          if (typeof className === 'string') {
-            tempquery = new Parse.Query(className);
-          } else if (typeof className === 'object' && className instanceof Parse.Relation) {
-            tempquery = className.query();
-          }
+          const tempquery = new Parse.Query(className);
           const reversePointerField = getPointerField(allClassesSchema, filterClassName, className);
           const pointerField = getPointerField(allClassesSchema, className, filterClassName);
           if (!pointerField && !reversePointerField) {
@@ -72,6 +71,10 @@ export default async function queryFromFilters(className, filters) {
     finalQuery = primaryQuery;
   }
 
+  if (isRelation && filters.size > 0) {
+    // Parse Server may take a page of the relation before it applies the filters, but not in a subquery
+    return new Parse.Query(className).matchesKeyInQuery('objectId', 'objectId', finalQuery);
+  }
   return finalQuery;
 }
 
