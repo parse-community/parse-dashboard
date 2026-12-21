@@ -493,8 +493,8 @@ describe('Push audiences', () => {
     await enterValue(await addCondition('channels', 'without number'), '5');
     await waitForAnswers();
     const query = {
-      channels: 'news',
-      $and: [{ channels: { $ne: 'muted' } }, { channels: { $ne: 5 } }],
+      $and: [{ channels: 'news' }, { channels: { $ne: 'muted' } }],
+      channels: { $ne: 5 },
       ...iosQuery,
     };
     expect(counts.at(-1)).toEqual(query);
@@ -749,6 +749,7 @@ describe('The description of an audience', () => {
       'tags is 1, tags is not 2, tags is not 3, version is set',
     ],
     [{ $and: [{ version: '1' }, { $and: [{ version: { $ne: null } }] }] }, 'version is 1, version is not null'],
+    [{ $and: [null, { version: { $gt: { __type: 'Date' } } }] }, 'version is greater than {"__type":"Date"}'],
   ])('describes the query %j', (query, description) => {
     const schema = { version: { type: 'String' }, tags: { type: 'Array' } };
 

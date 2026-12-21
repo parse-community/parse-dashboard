@@ -163,16 +163,19 @@ function hasOperators(constraint) {
 
 // Whether two constraints for the same field can be written as one, like `{ $gt: 5, $lt: 9 }`
 function canBeCombined(constraint, other) {
-  return (
-    hasOperators(constraint) &&
-    hasOperators(other) &&
-    !Object.keys(other).some(key => key in constraint)
-  );
+  if (!hasOperators(constraint) || !hasOperators(other)) {
+    return false;
+  }
+  const names = [...Object.keys(constraint), ...Object.keys(other)];
+  const isRepeated = new Set(names).size < names.length;
+  // Parse Server finds the objects of either constraint if `$inQuery` is next to `$in`
+  const isUnion = names.includes('$inQuery') && names.includes('$in');
+  return !isRepeated && !isUnion;
 }
 
 /**
- * Applies a filter constraint to a Parse Query using plain values. A constraint that would replace
- * an earlier one for the same field, like a second regular expression, is added with `$and`.
+ * Applies a filter constraint to a Parse Query using plain values. If it would replace an earlier
+ * one for the same field, like a second regular expression, the constraints are joined by `$and`.
  * This is the shared implementation used by both DataBrowser and Canvas.
  *
  * @param {Parse.Query} query - The Parse Query to apply the constraint to
@@ -189,11 +192,12 @@ export function addConstraintFromValues(query, field, constraint, compareTo, mod
   const where = { ...query.toJSON().where };
 
   if (Object.keys(condition).some(key => key in where && !canBeCombined(where[key], condition[key]))) {
-    where.$and = [...(where.$and ?? []), condition];
-  } else {
-    for (const key in condition) {
-      where[key] = key in where ? { ...where[key], ...condition[key] } : condition[key];
-    }
+    // The earlier constraints are moved too, because Parse Server rejects a relation next to `$and`
+    const { $and = [], ...others } = where;
+    return query.withJSON({ where: { $and: [...$and, others, condition] } });
+  }
+  for (const key in condition) {
+    where[key] = key in where ? { ...where[key], ...condition[key] } : condition[key];
   }
   return query.withJSON({ where });
 }

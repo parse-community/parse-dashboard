@@ -48,7 +48,7 @@ const objectToReadable = value => {
       if (value['iso']) {
         res = new Date(value['iso']).toLocaleString();
       } else {
-        res = value;
+        res = JSON.stringify(value);
       }
       break;
     default:

@@ -16,6 +16,8 @@ const toFilters = conditions =>
     )
   );
 
+const owner = { __type: 'Pointer', className: 'Owner', objectId: 'owner1' };
+
 const getWhere = async (conditions, className = 'Item') =>
   (await queryFromFilters(className, toFilters(conditions))).toJSON().where;
 
@@ -40,9 +42,9 @@ describe('queryFromFilters', () => {
 
   it.each([
     [
-      'two values that a list contains',
-      [['tags', 'containsString', 'a'], ['tags', 'containsString', 'b']],
-      { tags: 'a', $and: [{ tags: 'b' }] },
+      'values that a list contains',
+      ['a', 'b', 'c', 'd'].map(value => ['tags', 'containsString', value]),
+      { $and: [{ tags: 'a' }, { tags: 'b' }, { tags: 'c' }, { tags: 'd' }] },
     ],
     [
       'a value that a list contains, and values that it does not contain',
@@ -51,30 +53,41 @@ describe('queryFromFilters', () => {
         ['tags', 'doesNotContainNumber', 7],
         ['tags', 'doesNotContainString', 'b'],
       ],
-      { tags: 5, $and: [{ tags: { $ne: 7 } }, { tags: { $ne: 'b' } }] },
+      { $and: [{ tags: 5 }, { tags: { $ne: 7 } }], tags: { $ne: 'b' } },
     ],
     [
       'two regular expressions with different options',
       [['name', 'matches', 'a', { modifiers: 'i' }], ['name', 'matches', 'b']],
-      { name: { $regex: 'a', $options: 'i' }, $and: [{ name: { $regex: 'b' } }] },
+      { $and: [{ name: { $regex: 'a', $options: 'i' } }, { name: { $regex: 'b' } }] },
     ],
     [
       'the start and the end of a text',
       [['name', 'starts', 'a'], ['name', 'ends', 'b']],
-      { name: { $regex: '^\\Qa\\E' }, $and: [{ name: { $regex: '\\Qb\\E$' } }] },
+      { $and: [{ name: { $regex: '^\\Qa\\E' } }, { name: { $regex: '\\Qb\\E$' } }] },
     ],
     [
       'a value and a limit',
       [['age', 'gt', 5], ['age', 'eq', 7], ['age', 'lt', 9]],
-      { age: { $gt: 5, $lt: 9 }, $and: [{ age: 7 }] },
+      { $and: [{ age: { $gt: 5 } }, { age: 7 }], age: { $lt: 9 } },
+    ],
+    [
+      'the start of the ID of a pointer and a list of pointers',
+      [['owner', 'starts', owner], ['owner', 'containedIn', [owner]]],
+      {
+        $and: [
+          { owner: { $inQuery: { className: 'Owner', where: { objectId: { $regex: '^\\Qowner1\\E' } } } } },
+          { owner: { $in: [owner] } },
+        ],
+      },
     ],
     [
       'the same key of an object',
       [['settings', 'keyEq', '{"theme":"dark","size":1}'], ['settings', 'keyExists', 'theme']],
       {
-        'settings.theme': 'dark',
-        'settings.size': 1,
-        $and: [{ 'settings.theme': { $exists: true } }],
+        $and: [
+          { 'settings.theme': 'dark', 'settings.size': 1 },
+          { 'settings.theme': { $exists: true } },
+        ],
       },
     ],
   ])('keeps every condition for %s', async (_, conditions, where) => {
@@ -82,16 +95,14 @@ describe('queryFromFilters', () => {
   });
 
   it('keeps every condition for one field of a related class', async () => {
-    const owner = { class: 'Owner' };
-
     const where = await getWhere([
-      ['tags', 'containsString', 'a', owner],
-      ['tags', 'containsString', 'b', owner],
+      ['tags', 'containsString', 'a', { class: 'Owner' }],
+      ['tags', 'containsString', 'b', { class: 'Owner' }],
     ]);
 
     expect(where.$and[0].owner.$inQuery).toEqual({
       className: 'Owner',
-      where: { tags: 'a', $and: [{ tags: 'b' }] },
+      where: { $and: [{ tags: 'a' }, { tags: 'b' }] },
     });
   });
 
@@ -105,10 +116,9 @@ describe('queryFromFilters', () => {
       toFilters([['tags', 'containsString', 'a'], ['tags', 'containsString', 'b']]).map(filter => filter.delete('class'))
     );
 
+    // Parse Server rejects a query with $relatedTo next to $and
     expect(query.toJSON().where).toEqual({
-      ...relation.query().toJSON().where,
-      tags: 'a',
-      $and: [{ tags: 'b' }],
+      $and: [{ ...relation.query().toJSON().where, tags: 'a' }, { tags: 'b' }],
     });
   });
 });
