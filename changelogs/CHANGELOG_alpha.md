@@ -1,3 +1,10 @@
+## [10.0.1-alpha.24](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.23...10.0.1-alpha.24) (2026-12-21)
+
+
+### Bug Fixes
+
+* Dashboard crashes when setting `unique` filter on pointer field to `_User` or to class with pointer key ([#3585](https://github.com/parse-community/parse-dashboard/issues/3585)) ([24faae8](https://github.com/parse-community/parse-dashboard/commit/24faae82043e4a0dcfb792b7ff01d284c0aca16d))
+
 ## [10.0.1-alpha.23](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.22...10.0.1-alpha.23) (2026-12-20)
 
 
