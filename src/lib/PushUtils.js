@@ -70,7 +70,7 @@ const objectToReadable = value => {
  * @return {String}
  */
 const humanizedList = (value, inclusive, all) => {
-  if (!value.constructor === Array) {
+  if (!Array.isArray(value)) {
     return '';
   }
   const join = all ? 'and' : 'or';
@@ -89,7 +89,7 @@ const humanizedList = (value, inclusive, all) => {
       break;
     default:
       prefix = all ? 'all of' : 'any of';
-      res = `${join} ${objectToReadable(value[value.length - 1])}`;
+      res = `${prefix} ${value.slice(0, -1).map(objectToReadable).join(', ')}, ${join} ${objectToReadable(value[value.length - 1])}`;
       break;
   }
   return res;
@@ -131,7 +131,7 @@ const formatConstraintComponent = (key, operation, value, schema) => {
     case '$nin':
     case '$all':
       const isInclusive = operation === '$in';
-      if (!value.constructor === Array) {
+      if (!Array.isArray(value)) {
         res = [key, `constraint is malformed (${operation} operator requires an array)`, ''];
       } else if (!schema[key]) {
         res = ['', `Cannot perform operation on non-existent column ${key}`, ''];
@@ -142,6 +142,8 @@ const formatConstraintComponent = (key, operation, value, schema) => {
           isInclusive || isAll ? 'contains' : 'does not contain',
           humanizedList(value, isInclusive, isAll),
         ];
+      } else {
+        res = [key, isInclusive ? 'is' : 'is not', humanizedList(value, isInclusive)];
       }
       break;
     default:

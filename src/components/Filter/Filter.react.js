@@ -47,6 +47,7 @@ function changeField(schema, currentClassName, filters, index, newField) {
       ? constraint
       : Filters.FieldConstraints[schema[currentClassName][newField].type][0],
     compareTo: useExisting && typeof defaultCompare === typeof compare ? compare : defaultCompare,
+    modifiers: useExisting ? current.get('modifiers') : undefined,
   });
   return filters.set(index, newFilter);
 }
@@ -104,6 +105,7 @@ const Filter = ({
   onSearch,
   blacklist,
   className,
+  hideHeader = false,
 }) => {
   const [compare, setCompare] = useState(false);
   const hasCompareTo = filters.some(filter => filter.get('compareTo') !== undefined);
@@ -123,21 +125,23 @@ const Filter = ({
         overflowY: 'auto',
       }}
     >
-      <div
-        style={{
-          display: 'flex',
-          gap: '10px',
-          padding: '12px 15px 0px 15px',
-          color: '#343445',
-          fontWeight: '600',
-        }}
-      >
-        <div style={{ width: '140px' }}>Class</div>
-        <div style={{ width: '140px' }}>Field</div>
-        <div style={compare ? { width: '175px' } : { flex: 1 }}>Condition</div>
-        {compare && <div>Value</div>}
-        <div></div>
-      </div>
+      {!hideHeader && (
+        <div
+          style={{
+            display: 'flex',
+            gap: '10px',
+            padding: '12px 15px 0px 15px',
+            color: '#343445',
+            fontWeight: '600',
+          }}
+        >
+          <div style={{ width: '140px' }}>Class</div>
+          <div style={{ width: '140px' }}>Field</div>
+          <div style={compare ? { width: '175px' } : { flex: 1 }}>Condition</div>
+          {compare && <div>Value</div>}
+          <div></div>
+        </div>
+      )}
 
       {filters.toArray().map((filter, i) => {
         const currentClassName = filter.get('class');
@@ -246,4 +250,5 @@ Filter.propTypes = {
     'An array of filter objects. Each filter contains "field", "comparator", and "compareTo" fields.'
   ),
   renderRow: PropTypes.func.isRequired.describe('A function for rendering a row of a filter.'),
+  hideHeader: PropTypes.bool.describe('Hides the header with the labels of the columns.'),
 };

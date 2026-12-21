@@ -10,7 +10,7 @@ import PropTypes from 'lib/PropTypes';
 import PushAudiencesOption from 'components/PushAudiencesSelector/PushAudiencesOption.react';
 import React from 'react';
 import styles from 'components/PushAudiencesSelector/PushAudiencesSelector.scss';
-import { fromJS } from 'immutable';
+import { Map } from 'immutable';
 
 const AUDIENCE_SIZE_FETCHING_ENABLED = true;
 const AUDIENCE_CREATED_DATE_ENABLED = true;
@@ -21,7 +21,7 @@ const PushAudiencesOptions = ({ current, onChange, onEditAudience, schema, audie
       const queryOrFilters =
         objectId === PushConstants.NEW_SEGMENT_ID
           ? filters.push(
-            fromJS({
+            new Map({
               field: 'deviceType',
               constraint: 'containedIn',
               compareTo: query.deviceType['$in'],

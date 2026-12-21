@@ -29,7 +29,27 @@ const setFocus = input => {
   }
 };
 
-function compareValue(info, value, onChangeCompareTo) {
+// Reads a JSON list once it is complete, and keeps the text until then
+function parseList(text) {
+  try {
+    const list = JSON.parse(text);
+    return Array.isArray(list) ? list : text;
+  } catch {
+    return text;
+  }
+}
+
+function compareValue(info, value, onChangeCompareTo, constraint) {
+  if (constraint === 'containedIn') {
+    return (
+      <TextInput
+        placeholder='["a","b"]'
+        value={Array.isArray(value) ? JSON.stringify(value) : value}
+        onChange={_value => onChangeCompareTo(parseList(_value))}
+        ref={setFocus}
+      />
+    );
+  }
   const type = info.type;
   switch (type) {
     case null:
@@ -38,6 +58,16 @@ function compareValue(info, value, onChangeCompareTo) {
       return (
         <TextInput
           placeholder="value"
+          value={value}
+          onChange={_value => onChangeCompareTo(_value)}
+          ref={setFocus}
+        />
+      );
+    // The value of a key constraint is a JSON object
+    case 'Object':
+      return (
+        <TextInput
+          placeholder='{"key":"value"}'
           value={value}
           onChange={_value => onChangeCompareTo(_value)}
           ref={setFocus}
@@ -149,7 +179,12 @@ export default class InstallationCondition extends React.Component {
           </Dropdown>
         </div>
         <div className={[styles.conditionInput, styles.valueInput].join(' ')}>
-          {compareValue(this.props.compareInfo, this.props.compareTo, this.props.onChangeCompareTo)}
+          {compareValue(
+            this.props.compareInfo,
+            this.props.compareTo,
+            this.props.onChangeCompareTo,
+            this.props.currentConstraint
+          )}
         </div>
       </div>
     );
