@@ -1,3 +1,10 @@
+## [10.0.1-alpha.26](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.25...10.0.1-alpha.26) (2026-12-21)
+
+
+### Bug Fixes
+
+* Push audiences can't be created and pushes aren't sent to the selected audience ([#3587](https://github.com/parse-community/parse-dashboard/issues/3587)) ([93a58e5](https://github.com/parse-community/parse-dashboard/commit/93a58e588497a4c62cd343a3b7c11ddf0add3fcc))
+
 ## [10.0.1-alpha.25](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.24...10.0.1-alpha.25) (2026-12-21)
 
 
