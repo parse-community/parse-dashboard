@@ -1,3 +1,10 @@
+## [10.0.1-alpha.29](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.28...10.0.1-alpha.29) (2026-12-21)
+
+
+### Bug Fixes
+
+* Clicking into the class of a data browser filter resets its value and regex options ([#3596](https://github.com/parse-community/parse-dashboard/issues/3596)) ([3e14e55](https://github.com/parse-community/parse-dashboard/commit/3e14e55255b8b359ffeb40d1e9f639d926028b2c))
+
 ## [10.0.1-alpha.28](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.27...10.0.1-alpha.28) (2026-12-21)
 
 
