@@ -16,7 +16,7 @@ export default class FlowView extends React.Component {
     super();
 
     this.state = {
-      changes: props.initialChanges || {},
+      changes: { ...props.initialChanges },
       saveState: SaveButton.States.WAITING,
       saveError: '',
     };
@@ -67,7 +67,7 @@ export default class FlowView extends React.Component {
       this.setState({
         saveState: SaveButton.States.WAITING,
         saveError: '',
-        changes: this.props.initialChanges || {},
+        changes: { ...this.props.initialChanges },
       });
     }
   }

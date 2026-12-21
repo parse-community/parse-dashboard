@@ -115,62 +115,37 @@ export default class PushAudiencesData extends React.Component {
       createProgress: true,
       createErrorMessage: '',
     });
-    let query = {};
-    const parseQuery = await queryFromFilters('_Installation', formattedFilters);
-
-    if (parseQuery && parseQuery.toJSON()) {
-      query = parseQuery.toJSON().where || {};
-    }
-
-    query.deviceType = { $in: platforms };
-
-    // Horrible code here is due to old rails code that sent pushes through it's own endpoint, while Parse Server sends through Parse.Push.
-    // Ideally, we would pass a Parse.Query around everywhere.
-    parseQuery.containedIn('deviceType', platforms);
-    if (!saveForFuture) {
-      this.props.onChange(
-        PushConstants.NEW_SEGMENT_ID,
-        parseQuery,
-        1 /* TODO: get the read device count */
-      );
-    }
-
-    if (saveForFuture) {
-      this.props.pushAudiencesStore
-        .dispatch(PushAudiencesStore.ActionTypes.CREATE, {
-          query: JSON.stringify(query),
-          name,
-        })
-        .then(
-          store => {
-            // The store adds the new audience as the first one
-            const audience = store.get('audiences').first();
-            this.props.onChange(audience.objectId, audience.query);
-            this.setState({ [modalState]: false, createProgress: false });
-          },
-          e => {
-            this.setState({
-              createErrorMessage: e.message,
-              createProgress: false,
-            });
-          }
+    try {
+      const parseQuery = await queryFromFilters('_Installation', formattedFilters);
+      const query = { ...parseQuery.toJSON().where, deviceType: { $in: platforms } };
+      if (saveForFuture) {
+        const store = await this.props.pushAudiencesStore.dispatch(
+          PushAudiencesStore.ActionTypes.CREATE,
+          { query: JSON.stringify(query), name }
         );
-    } else {
-      //saveAudience one time use audience
-      const stateSettings = {
-        newSegment: {
-          createdAt: new Date(),
-          name: 'New Segment',
-          count: 0,
-          objectId: PushConstants.NEW_SEGMENT_ID,
-          query,
-          filters,
-        },
-      };
-      stateSettings[modalState] = false;
-      stateSettings.createProgress = false;
-      this.setState(stateSettings);
-      this.newlyCreatedTempSegment = true;
+        // The store adds the new audience as the first one
+        const audience = store.get('audiences').first();
+        this.props.onChange(audience.objectId, audience.query);
+      } else {
+        //saveAudience one time use audience
+        this.setState({
+          newSegment: {
+            createdAt: new Date(),
+            name: 'New Segment',
+            count: 0,
+            objectId: PushConstants.NEW_SEGMENT_ID,
+            query,
+            filters,
+          },
+        });
+        this.props.onChange(PushConstants.NEW_SEGMENT_ID, query);
+      }
+      this.setState({ [modalState]: false, createProgress: false });
+    } catch (e) {
+      this.setState({
+        createErrorMessage: e.message,
+        createProgress: false,
+      });
     }
   }
 
@@ -244,16 +219,6 @@ export default class PushAudiencesData extends React.Component {
       </div>
     );
 
-    let _current;
-
-    //TODO: should idealy be moved outside render()
-    if (this.newlyCreatedTempSegment) {
-      _current = PushConstants.NEW_SEGMENT_ID;
-      this.newlyCreatedTempSegment = false;
-    } else {
-      _current = current;
-    }
-
     return (
       <div className={styles.pushAudienceData}>
         <LoaderContainer
@@ -266,7 +231,7 @@ export default class PushAudiencesData extends React.Component {
             newSegment={this.state.newSegment}
             audiences={audiences}
             onEditAudience={this.handleEditAudienceClick.bind(this)}
-            current={_current}
+            current={current}
             {...otherProps}
           >
             {showMoreContent}

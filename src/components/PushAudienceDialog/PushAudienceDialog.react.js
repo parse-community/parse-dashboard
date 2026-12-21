@@ -272,13 +272,17 @@ export default class PushAudienceDialog extends React.Component {
             <div className={styles.audienceSizeDescription}>{audienceSize}</div>
           </div>
         ) : null}
-        <Button value="Cancel" onClick={this.props.secondaryAction} />
+        <Button
+          value="Cancel"
+          disabled={this.props.progress}
+          onClick={this.props.secondaryAction}
+        />
         <Button
           primary={true}
           progress={this.props.progress}
           value={this.props.progress ? 'Creating audience...' : 'Use this audience'}
           color="blue"
-          disabled={!this.valid()}
+          disabled={!this.valid() || this.props.progress}
           onClick={this.props.primaryAction.bind(undefined, {
             platforms: this.state.platforms,
             name: this.state.audienceName,

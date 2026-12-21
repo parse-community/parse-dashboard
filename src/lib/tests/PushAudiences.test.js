@@ -57,8 +57,8 @@ let pushes;
 let counts;
 // The number of requests that are not answered yet, also of the previous tests
 let pending = 0;
-// Callbacks that release the counts that are held back, or null to hold back none
-let heldCounts;
+// Callbacks that release the answers that are held back, by route
+let held;
 // Whether the server refuses to count the devices
 let isCountRejected;
 // Errors that are thrown while the page renders
@@ -74,15 +74,22 @@ async function request(method, path, data) {
   pending++;
   try {
     await new Promise(resolve => setTimeout(resolve));
-    return await answer(method, path, data);
+    // The SDK asks for the schemas with a slash at the end
+    const route = path.split('?')[0].replace(/\/$/, '');
+    const result = answer(method, route, data);
+    if (held[route]) {
+      await new Promise(resolve => held[route].push(resolve));
+    }
+    return result;
   } finally {
     pending--;
   }
 }
 
-async function answer(method, path, data) {
-  // The SDK asks for the schemas with a slash at the end
-  const route = path.split('?')[0].replace(/\/$/, '');
+// Holds back the answers of a route from now on, and returns the callbacks that release them
+const hold = route => (held[route] = []);
+
+function answer(method, route, data) {
   if (route === 'schemas') {
     return { results: [installationSchema] };
   }
@@ -91,7 +98,7 @@ async function answer(method, path, data) {
       audiences.push({ name: data.name, query: JSON.parse(data.query) });
       return { objectId: `audience${audiences.length}`, createdAt: new Date().toISOString() };
     }
-    return { results: [] };
+    return { results: audiences.map((audience, index) => ({ ...audience, objectId: `audience${index + 1}` })) };
   }
   if (method === 'DELETE' && route.startsWith('push_audiences/')) {
     deletions.push(route.split('/')[1]);
@@ -106,9 +113,6 @@ async function answer(method, path, data) {
   if (route === 'classes/_Installation') {
     const where = typeof data.where === 'string' ? JSON.parse(data.where) : data.where;
     counts.push(where);
-    if (heldCounts) {
-      await new Promise(resolve => heldCounts.push(resolve));
-    }
     if (isCountRejected) {
       throw new Parse.Error(Parse.Error.INVALID_QUERY, 'Regular expression is invalid.');
     }
@@ -118,7 +122,7 @@ async function answer(method, path, data) {
     pushes.push(data);
     return { result: true };
   }
-  throw new Error(`Unexpected request ${method} ${path}`);
+  throw new Error(`Unexpected request ${method} ${route}`);
 }
 
 // Waits until every request is answered, also the ones that are sent because of an answer
@@ -228,7 +232,7 @@ beforeEach(() => {
   deletions = [];
   pushes = [];
   counts = [];
-  heldCounts = null;
+  held = {};
   isCountRejected = false;
   errors = [];
   window.addEventListener('error', handleError);
@@ -258,7 +262,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  heldCounts?.forEach(release => release());
+  Object.values(held).flat().forEach(release => release());
   root.unmount();
   container.remove();
   window.removeEventListener('error', handleError);
@@ -393,7 +397,7 @@ describe('Push audiences', () => {
     await openDialog();
     const condition = await addCondition('appVersion', 'equals');
     await waitForAnswers();
-    heldCounts = [];
+    const heldCounts = hold('classes/_Installation');
     await enterValue(condition, '1');
     await waitFor(() => expect(heldCounts).toHaveLength(1));
     await enterValue(condition, '1.0');
@@ -488,6 +492,11 @@ describe('Push audiences', () => {
 describe('Send a push', () => {
   const getRow = name => getByText(name).closest('label');
   const getRowSize = name => getRow(name).querySelector('.col2').textContent;
+  const isSelected = name => getRow(name).querySelector('input').checked;
+  const selectRow = name => dispatchMouseEvent(getRow(name).querySelector('input'), 'click');
+  // The text next to the button to send a push, with spaces that can break
+  const getFooter = () => document.querySelector('[role="alert"]').textContent.replaceAll('\u00a0', ' ').trim();
+  const enterMessage = text => enterText(document.querySelector('textarea'), text);
 
   async function openNewAudience() {
     openPage(PushNew, 'push/new');
@@ -496,63 +505,151 @@ describe('Send a push', () => {
     await selectPlatform();
   }
 
+  async function useAudience() {
+    await click('Use this audience');
+    await waitFor(() => expect(document.querySelector('[data-modal]')).toBeNull());
+  }
+
+  async function sendPush(text) {
+    enterMessage(text);
+    await click('Send push');
+    await waitFor(() => expect(pushes.at(-1)?.data.alert).toBe(text));
+    return pushes.at(-1);
+  }
+
   it('sends a push to the devices of an audience that is not saved', async () => {
     await openNewAudience();
-    await click('Use this audience');
-    // The query of the push is built again once the devices of the audience are counted
-    await waitFor(() => expect(getRowSize('New Segment')).toBe(`${size}`));
-    await waitForAnswers();
-    enterText(document.querySelector('textarea'), 'Hello');
+    await useAudience();
 
-    await click('Send push');
-
-    await waitFor(() => expect(pushes).toEqual([expect.objectContaining({ where: iosQuery })]));
+    expect(isSelected('New Segment')).toBe(true);
+    expect((await sendPush('Hello')).where).toEqual(iosQuery);
   });
 
   it('sends a push to the devices of a new audience that is saved, also before they are counted', async () => {
     await openNewAudience();
-    dispatchMouseEvent(document.getElementById('audience_radio_everyone'), 'click');
+    selectRow('Everyone');
     await waitForAnswers();
     await click('Yes');
     enterName('Fans');
-    heldCounts = [];
-    await click('Use this audience');
-    await waitFor(() => expect(() => getByText('Create a new audience')).toThrow());
-    enterText(document.querySelector('textarea'), 'Hello');
+    hold('classes/_Installation');
+    await useAudience();
 
-    expect(getRow('Fans').querySelector('input').checked).toBe(true);
-    await click('Send push');
+    expect(isSelected('Fans')).toBe(true);
+    expect(await sendPush('Hello')).toMatchObject({ audience_id: 'audience1', where: iosQuery });
+  });
 
-    const push = { audience_id: 'audience1', where: iosQuery };
-    await waitFor(() => expect(pushes).toEqual([expect.objectContaining(push)]));
+  it('sends a push to the devices of the audience in the URL, also if they can not be counted', async () => {
+    audiences = [{ name: 'Fans', query: iosQuery }];
+    isCountRejected = true;
+    openPage(PushNew, 'push/new?audienceId=audience1');
+    await waitFor(() => expect(isSelected('Fans')).toBe(true));
+
+    expect(await sendPush('Hello')).toMatchObject({ audience_id: 'audience1', where: iosQuery });
   });
 
   it('sends a push to every device if everyone is selected after a new audience', async () => {
     await openNewAudience();
-    await click('Use this audience');
-    await waitFor(() => expect(getRowSize('New Segment')).toBe(`${size}`));
+    await useAudience();
     await waitForAnswers();
-    dispatchMouseEvent(document.getElementById('audience_radio_everyone'), 'click');
-    enterText(document.querySelector('textarea'), 'Hello');
 
+    selectRow('Everyone');
+
+    expect((await sendPush('Hello')).where).toEqual({});
+  });
+
+  it('resets the form again after it was reset once', async () => {
+    openPage(PushNew, 'push/new');
+    await waitForAnswers();
+    for (let i = 0; i < 2; i++) {
+      selectRow('Everyone');
+      await waitFor(() => expect(isSelected('Everyone')).toBe(true));
+      enterMessage('Hello');
+
+      await click('Cancel');
+
+      await waitFor(() => expect(isSelected('Everyone')).toBe(false));
+      expect(getFooter()).toBe('Your target audience and message can’t be empty.');
+    }
+  });
+
+  it('sends no push without an audience after the form is reset', async () => {
+    await openNewAudience();
+    await useAudience();
+    await waitForAnswers();
+    enterMessage('Hello');
+
+    await click('Cancel');
+    await waitFor(() => expect(isSelected('New Segment')).toBe(false));
+    enterMessage('Hello');
+
+    await waitFor(() => expect(getFooter()).toBe('Your target audience can’t be empty.'));
     await click('Send push');
+    selectRow('New Segment');
+    expect((await sendPush('Hello again')).where).toEqual(iosQuery);
+    expect(pushes).toHaveLength(1);
+    expect(errors).toEqual([]);
+  });
 
-    await waitFor(() => expect(pushes).toEqual([expect.objectContaining({ where: {} })]));
+  it('sends the next push to the new conditions of an audience that is edited while a push is sent', async () => {
+    await openNewAudience();
+    await enterValue(await addCondition('appVersion', 'equals'), '1');
+    await useAudience();
+    const heldPushes = hold('push');
+    expect((await sendPush('Hello')).where).toEqual({ appVersion: '1', ...iosQuery });
+
+    await click('Edit audience');
+    await waitFor(() => expect(getValue(0)).toBe('1'));
+    await enterValue(0, '1.0');
+    await useAudience();
+    await waitFor(() => expect(getRowSize('New Segment')).toBe(`${sizes['1.0']}`));
+    delete held.push;
+    heldPushes.forEach(release => release());
+    await waitForAnswers();
+
+    expect((await sendPush('Hello again')).where).toEqual({ appVersion: '1.0', ...iosQuery });
   });
 
   it('counts the devices of an audience again after it is edited', async () => {
     await openNewAudience();
-    const condition = await addCondition('appVersion', 'equals');
-    await enterValue(condition, '1');
-    await click('Use this audience');
+    await enterValue(await addCondition('appVersion', 'equals'), '1');
+    await useAudience();
     await waitFor(() => expect(getRowSize('New Segment')).toBe(`${sizes['1']}`));
 
     await click('Edit audience');
     await waitFor(() => expect(getValue(0)).toBe('1'));
     await enterValue(0, '1.0');
-    await click('Use this audience');
+    await useAudience();
 
     await waitFor(() => expect(getRowSize('New Segment')).toBe(`${sizes['1.0']}`));
+  });
+
+  it('does not claim that a push is sent to one device', async () => {
+    await openNewAudience();
+    hold('classes/_Installation');
+
+    await useAudience();
+    enterMessage('Hello');
+
+    await waitFor(() => expect(getFooter()).toBe('It will be sent immediately.'));
+  });
+
+  it('keeps the dialog open while an audience is saved, and saves it once', async () => {
+    await openNewAudience();
+    await click('Yes');
+    enterName('Fans');
+    const heldAudiences = hold('push_audiences');
+    await click('Use this audience');
+    await waitFor(() => expect(heldAudiences).toHaveLength(1));
+
+    await click('Creating audience...');
+    const buttons = [...document.querySelectorAll('[data-modal] button')];
+    dispatchMouseEvent(buttons.find(({ textContent }) => textContent === 'Cancel'), 'click');
+    await new Promise(resolve => setTimeout(resolve, 50));
+
+    expect(audiences).toHaveLength(1);
+    expect(document.querySelector('[data-modal]')).not.toBeNull();
+    heldAudiences.forEach(release => release());
+    await waitFor(() => expect(isSelected('Fans')).toBe(true));
   });
 });
 
