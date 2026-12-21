@@ -827,6 +827,52 @@ describe('Send a push', () => {
       expect((await sendPush('Hello')).data).toEqual({ alert: 'Hello', 'alert-de': 'Hallo' });
     });
 
+    // The locales and the texts of the localized messages that the form shows
+    const getLocalizedMessages = () =>
+      [...document.querySelectorAll('textarea[placeholder="Type your localized message\u2026"]')].map(input => {
+        const field = input.closest('.field').nextElementSibling;
+        return [field.querySelector('[role="combobox"]').textContent, input.value];
+      });
+
+    async function addAnotherLocalizedMessage(text) {
+      const count = getLocalizedMessages().length;
+      await click('Add a Localization');
+      await waitFor(() => expect(getLocalizedMessages()).toHaveLength(count + 1));
+      const inputs = document.querySelectorAll('textarea[placeholder="Type your localized message\u2026"]');
+      enterText(inputs[inputs.length - 1], text);
+    }
+
+    it('sends the localized message that the form shows after another one is removed', async () => {
+      await addLocalizedMessage('Hallo');
+      await addAnotherLocalizedMessage('Bonjour');
+
+      dispatchMouseEvent(document.querySelectorAll('.localeRemoveButton')[0] ?? getByText('REMOVE'), 'click');
+
+      await waitFor(() => expect(getLocalizedMessages()).toEqual([['fr', 'Bonjour']]));
+      expect((await sendPush('Hello')).data).toEqual({ alert: 'Hello', 'alert-fr': 'Bonjour' });
+    });
+
+    it('shows and sends a localized message again after localization is turned off and on', async () => {
+      await addLocalizedMessage('Hallo');
+
+      toggleLocalization();
+      await waitFor(() => expect(getLocalizedMessages()).toEqual([]));
+      toggleLocalization();
+
+      await waitFor(() => expect(getLocalizedMessages()).toHaveLength(1));
+      expect(getLocalizedMessages()).toEqual([['de', 'Hallo']]);
+      expect((await sendPush('Hello')).data).toEqual({ alert: 'Hello', 'alert-de': 'Hallo' });
+    });
+
+    it('shows no text of a removed localized message if its locale is added again', async () => {
+      await addLocalizedMessage('Hallo');
+      await click('REMOVE');
+
+      await click('Add a Localization');
+
+      await waitFor(() => expect(getLocalizedMessages()).toEqual([['de', '']]));
+    });
+
     it.each([
       ['removed', () => click('REMOVE')],
       ['turned off', toggleLocalization],

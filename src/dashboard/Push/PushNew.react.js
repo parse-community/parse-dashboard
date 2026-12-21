@@ -681,6 +681,8 @@ class PushNew extends DashboardView {
                     id={i}
                     currentLocaleOption={message.locale}
                     localeOptions={[message.locale].concat(this.state.availableLocales).sort()}
+                    // The form has the message that is sent
+                    data={fields[`translation[${message.locale}]`] ?? ''}
                     onClickRemove={(id, currentLocaleOption) => {
                       const localizedMessages = this.state.localizedMessages;
                       const availableLocales = this.state.availableLocales;
@@ -690,6 +692,7 @@ class PushNew extends DashboardView {
                         localizedMessages,
                         availableLocales: availableLocales.sort(),
                       });
+                      setField(`translation[${currentLocaleOption}]`, null);
                     }}
                     deviceCount={this.state.localeDeviceCountMap[message.locale]}
                     onChangeValue={(id, locale, value) => {
