@@ -603,6 +603,11 @@ class Browser extends DashboardView {
     );
   }
 
+  // The class of the listed objects, which is the class of the objects of a relation in its view
+  getListedClassName() {
+    return this.state.relation?.targetClassName ?? this.props.params.className;
+  }
+
   // Reads the filters from the URL, which are for the class of the listed objects if they have no class
   extractFiltersFromQuery(props, listedClassName) {
     let filters = new List();
@@ -668,8 +673,8 @@ class Browser extends DashboardView {
 
   updateURL(newSkip = null, newLimit = null) {
     const source = this.props.params.className;
-    if (!source || this.state.relation) {
-      return; // Don't update URL for relations
+    if (!source) {
+      return;
     }
 
     const skip = newSkip !== null ? newSkip : this.state.skip;
@@ -699,10 +704,11 @@ class Browser extends DashboardView {
     }
 
     const queryString = queryParams.toString();
-    const url = queryString ? `browser/${source}?${queryString}` : `browser/${source}`;
+    // The path of the view, which can be the one of a relation
+    const { pathname } = this.props.location;
 
     // Push new history entry instead of replacing to enable browser back button
-    this.props.navigate(generatePath(this.context, url));
+    this.props.navigate(queryString ? `${pathname}?${queryString}` : pathname);
   }
 
   redirectToFirstClass(classList, context) {
@@ -1227,7 +1233,7 @@ class Browser extends DashboardView {
 
   async refreshObjects(objectIds) {
     const { useMasterKey } = this.state;
-    const className = this.props.params.className;
+    const className = this.getListedClassName();
     const query = queryByIds(className, objectIds);
     this.excludeFields(query, className);
     try {
@@ -1513,7 +1519,7 @@ class Browser extends DashboardView {
     }
 
     const _filters = JSON.stringify(jsonFilters);
-    const className = this.props.params.className;
+    const className = this.getListedClassName();
 
     // Use server-loaded filters from state if available, otherwise fallback to local storage
     const existingFilters = this.state.classFilters[className] || [];
@@ -1609,12 +1615,12 @@ class Browser extends DashboardView {
       const filterToSave = {
         id: newFilterId,
         name,
-        className: this.props.params.className,
+        className: className,
         filter: _filters,
       };
       await this.filterPreferencesManager.saveFilter(
         this.context.applicationId,
-        this.props.params.className,
+        className,
         filterToSave,
         preferences.filters
       );
@@ -1623,12 +1629,12 @@ class Browser extends DashboardView {
       ClassPreferences.updatePreferences(
         preferences,
         this.context.applicationId,
-        this.props.params.className
+        className
       );
     }
 
     // Reload filters for this class to update the sidebar
-    await this.reloadClassFilters(this.props.params.className);
+    await this.reloadClassFilters(className);
 
     super.forceUpdate();
 
@@ -1658,9 +1664,10 @@ class Browser extends DashboardView {
   }
 
   async deleteFilter(filterIdOrObject) {
+    const className = this.getListedClassName();
     const preferences = ClassPreferences.getPreferences(
       this.context.applicationId,
-      this.props.params.className
+      className
     );
 
     if (preferences.filters) {
@@ -1686,7 +1693,7 @@ class Browser extends DashboardView {
       if (this.filterPreferencesManager) {
         await this.filterPreferencesManager.deleteFilter(
           this.context.applicationId,
-          this.props.params.className,
+          className,
           filterIdOrObject,
           updatedFilters
         );
@@ -1695,13 +1702,13 @@ class Browser extends DashboardView {
         ClassPreferences.updatePreferences(
           { ...preferences, filters: updatedFilters },
           this.context.applicationId,
-          this.props.params.className
+          className
         );
       }
     }
 
     // Reload filters for this class to update the sidebar
-    await this.reloadClassFilters(this.props.params.className);
+    await this.reloadClassFilters(className);
 
     super.forceUpdate();
   }
@@ -2208,9 +2215,10 @@ class Browser extends DashboardView {
 
   async confirmExecuteScriptRows(script) {
     const batchSize = script.executionBatchSize || 1;
+    const className = this.getListedClassName();
     try {
       const objects = Object.keys(this.state.selection).map(key =>
-        Parse.Object.extend(this.props.params.className).createWithoutData(key)
+        Parse.Object.extend(className).createWithoutData(key)
       );
 
       // Probe first object for modal response
@@ -2224,7 +2232,7 @@ class Browser extends DashboardView {
         this.handleScriptModalResponse({
           response: probeResponse,
           script,
-          className: this.props.params.className,
+          className: className,
           objectIds: objects.map(o => o.id),
         });
         return;
@@ -2575,8 +2583,10 @@ class Browser extends DashboardView {
 
   async confirmExportSelectedRows(rows, type, indentation) {
     this.setState({ rowsToExport: null, exporting: true, exportingCount: 0 });
-    const className = this.props.params.className;
-    const query = new Parse.Query(className);
+    const className = this.getListedClassName();
+    // All rows of a relation are its objects
+    const query =
+      rows['*'] && this.state.relation ? this.state.relation.query() : new Parse.Query(className);
 
     if (!rows['*']) {
       // Export selected
@@ -3300,7 +3310,7 @@ class Browser extends DashboardView {
     } else if (this.state.showExecuteScriptRowsDialog) {
       extras = (
         <ExecuteScriptRowsDialog
-          currentClass={this.props.params.className}
+          currentClass={className}
           selection={this.state.selection}
           onCancel={this.cancelExecuteScriptRowsDialog}
           onConfirm={this.confirmExecuteScriptRows}
@@ -3386,7 +3396,7 @@ class Browser extends DashboardView {
         <ExportSelectedRowsDialog
           className={className}
           selection={this.state.rowsToExport}
-          count={this.state.counts[className]}
+          count={this.state.relation ? this.state.relationCount : this.state.counts[className]}
           data={this.state.data}
           onCancel={this.cancelExportSelectedRows}
           onConfirm={(type, indentation) =>
