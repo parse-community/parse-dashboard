@@ -1060,7 +1060,9 @@ class PushNew extends DashboardView {
         submitText="Send push"
         onSubmit={({ changes }) => this.handlePushSubmit(changes)}
         inProgressText={'Sending\u2026'}
-        succeededText="Sent!"
+        succeededText={({ changes }) =>
+          changes.push_time_type === 'now' ? 'Sent!' : 'Scheduled!'
+        }
         renderForm={this.renderForm.bind(this)}
         validate={({ changes }) => this.valid(changes)}
         footerContents={({ changes }) => {

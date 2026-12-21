@@ -569,6 +569,21 @@ describe('Send a push', () => {
     expect(getFooter()).toBe('');
   });
 
+  it('shows that a push with a delivery time was scheduled', async () => {
+    app.serverInfo.features.push.scheduledPush = true;
+    openPage(PushNew, 'push/new?audienceId=everyone');
+    await waitForAnswers();
+    const delivery = getByText('Send immediately?').closest('.field');
+    const no = [...delivery.querySelectorAll('*')].find(({ textContent }) => textContent === 'No');
+    dispatchMouseEvent(no, 'click');
+    await click('Pick a date and time\u2026');
+    await click('Set time');
+
+    expect((await sendPush('Hello')).push_time).toEqual(expect.any(String));
+
+    await waitFor(() => getByText('Scheduled!'));
+  });
+
   it('shows why the server refuses a push', async () => {
     pushError = new Parse.Error(Parse.Error.PUSH_MISCONFIGURED, 'Missing push configuration');
     openPage(PushNew, 'push/new?audienceId=everyone');
