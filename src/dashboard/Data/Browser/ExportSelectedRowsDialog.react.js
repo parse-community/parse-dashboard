@@ -83,9 +83,10 @@ export default class ExportSelectedRowsDialog extends React.Component {
               text="Do you really want to export all rows?"
               description={
                 <span className={styles.label}>
-                  Estimated row count: {this.props.count}
+                  Estimated row count: {this.props.count ?? 'unknown'}
                   <br />
-                  Estimated export size: {this.formatBytes(fileSize * this.props.count)}
+                  Estimated export size:{' '}
+                  {this.props.count == null ? 'unknown' : this.formatBytes(fileSize * this.props.count)}
                   <br />
                   <br />
                   ⚠️ Exporting all rows may severely impact server or database resources.

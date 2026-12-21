@@ -62,6 +62,9 @@ let changedAppId;
 let savedRows;
 // Callbacks that release the rows that are held back, or an error instead of them, or null to hold back none
 let heldResponses;
+// Callbacks that release the counts that are held back, or null to hold back none, and the error of counts
+let heldCounts;
+let countError;
 // Errors that are thrown in event listeners
 let errors;
 // The error of the server when a schema is changed, or null if it is changed
@@ -98,6 +101,14 @@ async function request(method, path, data) {
   await new Promise(resolve => setTimeout(resolve));
   const [route, className] = path.split('/');
   // Queries for counts and for the settings of the dashboard are never held back
+  if (route === 'classes' && data.count) {
+    if (heldCounts) {
+      await new Promise(resolve => heldCounts.push(resolve));
+    }
+    if (countError) {
+      throw countError;
+    }
+  }
   if (route === 'classes' && schemas[className] && !data.count && heldResponses) {
     const error = await new Promise(resolve => heldResponses.push(resolve));
     if (error) {
@@ -230,6 +241,8 @@ beforeEach(() => {
   isRejected = false;
   savedRows = [];
   heldResponses = null;
+  heldCounts = null;
+  countError = null;
   errors = [];
   schemaError = null;
   observers = [];
@@ -1069,6 +1082,37 @@ describe('Data browser', () => {
       await click('Export all rows');
 
       await waitFor(() => expect(document.querySelector('[data-modal]')?.textContent).toContain('Estimated row count: 3'));
+    });
+
+    it('are estimated as unknown for an export of all rows if they can not be counted', async () => {
+      showRelation({ filter: { class: 'Item', field: 'count', constraint: 'gt', compareTo: 1 } });
+      await waitFor(() => getByText('2 objects'));
+      countError = new Parse.Error(Parse.Error.INTERNAL_SERVER_ERROR, 'Server error.');
+
+      await click('Data');
+      await click('Export all rows');
+
+      await waitFor(() => expect(document.querySelector('[data-modal]')?.textContent).toContain('Estimated row count: unknown'));
+      expect(document.querySelector('[data-modal]').textContent).toContain('Estimated export size: unknown');
+    });
+
+    it('are not exported if another view is opened while they are counted', async () => {
+      showRelation({ filter: { class: 'Item', field: 'count', constraint: 'gt', compareTo: 1 } });
+      await waitFor(() => getByText('2 objects'));
+      heldCounts = [];
+      await click('Data');
+      await click('Export all rows');
+      await waitFor(() => expect(heldCounts).toHaveLength(1));
+
+      await click('Item');
+      await waitFor(() => expect(getNames()).toEqual(['A', 'B', 'C']));
+      const held = heldCounts;
+      heldCounts = null;
+      held.forEach(release => release());
+      await waitFor(() => getByText('3 objects • Public Read and Write enabled'));
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      expect(document.querySelector('[data-modal]')).toBeNull();
     });
 
     it('have their filters saved and deleted for their class', async () => {

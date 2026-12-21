@@ -2425,7 +2425,11 @@ class Browser extends DashboardView {
     let exportCount;
     if (rows['*'] && relation && filters.size > 0) {
       // The count of a filtered relation is the number of matching objects, but all of its objects are exported
-      exportCount = await this.fetchRelationCount(relation).catch(() => undefined);
+      const request = this.lastRelationRequest;
+      exportCount = await this.fetchRelationCount(relation).catch(() => null);
+      if (request !== this.lastRelationRequest) {
+        return;
+      }
     }
     this.setState({
       rowsToExport: rows,
@@ -3405,7 +3409,9 @@ class Browser extends DashboardView {
           selection={this.state.rowsToExport}
           count={
             this.state.relation
-              ? this.state.exportCount ?? this.state.relationCount
+              ? this.state.exportCount === undefined
+                ? this.state.relationCount
+                : this.state.exportCount
               : this.state.counts[className]
           }
           data={this.state.data}
