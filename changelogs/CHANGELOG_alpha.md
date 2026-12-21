@@ -1,3 +1,10 @@
+## [10.0.1-alpha.25](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.24...10.0.1-alpha.25) (2026-12-21)
+
+
+### Bug Fixes
+
+* Pointers in array field are hidden, not linked, or crash the data browser ([#3586](https://github.com/parse-community/parse-dashboard/issues/3586)) ([13d3b27](https://github.com/parse-community/parse-dashboard/commit/13d3b27826a23ce24cf97965c18fba88688857e4))
+
 ## [10.0.1-alpha.24](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.23...10.0.1-alpha.24) (2026-12-21)
 
 
