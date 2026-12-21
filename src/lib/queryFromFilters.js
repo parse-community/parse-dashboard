@@ -154,8 +154,28 @@ function toDate(value) {
   return new Date(value);
 }
 
+// Whether a constraint has operators like `{ $gt: 5 }`, and is not a value
+function hasOperators(constraint) {
+  return (
+    constraint?.constructor === Object && Object.keys(constraint).some(key => key.startsWith('$'))
+  );
+}
+
+// Whether two constraints for the same field can be written as one, like `{ $gt: 5, $lt: 9 }`
+function canBeCombined(constraint, other) {
+  if (!hasOperators(constraint) || !hasOperators(other)) {
+    return false;
+  }
+  const names = [...Object.keys(constraint), ...Object.keys(other)];
+  const isRepeated = new Set(names).size < names.length;
+  // Parse Server finds the objects of either constraint if `$inQuery` is next to `$in`
+  const isUnion = names.includes('$inQuery') && names.includes('$in');
+  return !isRepeated && !isUnion;
+}
+
 /**
- * Applies a filter constraint to a Parse Query using plain values.
+ * Applies a filter constraint to a Parse Query using plain values. If it would replace an earlier
+ * one for the same field, like a second regular expression, the constraints are joined by `$and`.
  * This is the shared implementation used by both DataBrowser and Canvas.
  *
  * @param {Parse.Query} query - The Parse Query to apply the constraint to
@@ -166,6 +186,24 @@ function toDate(value) {
  * @returns {Parse.Query} The query with the constraint applied
  */
 export function addConstraintFromValues(query, field, constraint, compareTo, modifiers) {
+  const singleQuery = new Parse.Query(query.className);
+  setConstraint(singleQuery, field, constraint, compareTo, modifiers);
+  const condition = singleQuery.toJSON().where;
+  const where = { ...query.toJSON().where };
+
+  if (Object.keys(condition).some(key => key in where && !canBeCombined(where[key], condition[key]))) {
+    // The earlier constraints are moved too, because Parse Server rejects a relation next to `$and`
+    const { $and = [], ...others } = where;
+    return query.withJSON({ where: { $and: [...$and, others, condition] } });
+  }
+  for (const key in condition) {
+    where[key] = key in where ? { ...where[key], ...condition[key] } : condition[key];
+  }
+  return query.withJSON({ where });
+}
+
+// Sets the constraint on a query without other constraints
+function setConstraint(query, field, constraint, compareTo, modifiers) {
   switch (constraint) {
     case 'exists':
       query.exists(field);

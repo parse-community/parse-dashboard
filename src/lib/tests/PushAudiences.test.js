@@ -229,6 +229,8 @@ const getValue = condition => getCells(condition)[2].querySelector('input').valu
 
 const getAudienceSize = () => document.querySelector('.audienceSizeDescription').textContent;
 
+const getShortInfo = () => document.querySelector('.shortInfo').textContent;
+
 function enterName(name) {
   enterText(document.querySelector('[data-modal] input[placeholder="Choose a name..."]'), name);
 }
@@ -481,6 +483,34 @@ describe('Push audiences', () => {
     }
   );
 
+  it('creates an audience with several conditions for one field', async () => {
+    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
+    await openDialog();
+    await selectPlatform();
+    enterName('Fans');
+    await enterValue(await addCondition('channels', 'contains string'), 'news');
+    await enterValue(await addCondition('channels', 'without string'), 'muted');
+    await enterValue(await addCondition('channels', 'without number'), '5');
+    await waitForAnswers();
+    const query = {
+      $and: [{ channels: 'news' }, { channels: { $ne: 'muted' } }],
+      channels: { $ne: 5 },
+      ...iosQuery,
+    };
+    expect(counts.at(-1)).toEqual(query);
+
+    await click('Use this audience');
+
+    await waitFor(() => expect(audiences).toEqual([{ name: 'Fans', query }]));
+    const descriptions = ['channels is news', 'channels is not muted', 'channels is not 5'];
+    await waitFor(() => expect(getShortInfo()).toBe(['iOS', ...descriptions].join(', ')));
+    await click('more details');
+    const conditions = await waitFor(() => [...getByText('INSTALLATION CONDITIONS').parentElement.children]);
+    expect(conditions.slice(1).map(({ textContent }) => textContent)).toEqual(descriptions);
+    expect(consoleError).not.toHaveBeenCalled();
+    expect(errors).toEqual([]);
+  });
+
   it('shows the size of a new audience, and deletes it', async () => {
     await openDialog();
     await selectPlatform();
@@ -714,6 +744,12 @@ describe('The description of an audience', () => {
     [{ 'settings.theme': { $ne: null } }, 'settings.theme is not null'],
     [{ 'settings.theme': { dark: true } }, 'settings.theme is {"dark":true}'],
     [{ 'settings.theme': {} }, 'settings.theme is {}'],
+    [
+      { tags: '1', $and: [{ tags: { $ne: '2' } }, { tags: { $ne: '3' }, version: { $exists: true } }] },
+      'tags is 1, tags is not 2, tags is not 3, version is set',
+    ],
+    [{ $and: [{ version: '1' }, { $and: [{ version: { $ne: null } }] }] }, 'version is 1, version is not null'],
+    [{ $and: [null, { version: { $gt: { __type: 'Date' } } }] }, 'version is greater than {"__type":"Date"}'],
   ])('describes the query %j', (query, description) => {
     const schema = { version: { type: 'String' }, tags: { type: 'Array' } };
 
