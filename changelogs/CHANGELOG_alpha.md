@@ -1,3 +1,10 @@
+## [10.0.1-alpha.31](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.30...10.0.1-alpha.31) (2026-12-21)
+
+
+### Bug Fixes
+
+* Push pages send removed localized messages, create audiences twice, and are blank without server connection ([#3597](https://github.com/parse-community/parse-dashboard/issues/3597)) ([07ae54d](https://github.com/parse-community/parse-dashboard/commit/07ae54dbce8ce82154403a3aaf580eb70b842210))
+
 ## [10.0.1-alpha.30](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.29...10.0.1-alpha.30) (2026-12-21)
 
 
