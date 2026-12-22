@@ -1,3 +1,10 @@
+## [10.0.1-alpha.32](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.31...10.0.1-alpha.32) (2026-12-22)
+
+
+### Bug Fixes
+
+* Page buttons, saved filters, scripts and exports don't work in the view of a relation ([#3598](https://github.com/parse-community/parse-dashboard/issues/3598)) ([c3f6474](https://github.com/parse-community/parse-dashboard/commit/c3f647481f2d0b068e7e47dbbe8472a4f7a19bc7))
+
 ## [10.0.1-alpha.31](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.30...10.0.1-alpha.31) (2026-12-21)
 
 
