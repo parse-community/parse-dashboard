@@ -1096,6 +1096,17 @@ describe('Data browser', () => {
       expect(document.querySelector('[data-modal]').textContent).toContain('Estimated export size: unknown');
     });
 
+    it('are estimated with an unknown size for an export of all rows if none matches the filter', async () => {
+      showRelation({ filter: { class: 'Item', field: 'count', constraint: 'gt', compareTo: 5 } });
+      await waitFor(() => getByText('No rows of this relation match the filter.'));
+
+      await click('Data');
+      await click('Export all rows');
+
+      await waitFor(() => expect(document.querySelector('[data-modal]')?.textContent).toContain('Estimated row count: 3'));
+      expect(document.querySelector('[data-modal]').textContent).toContain('Estimated export size: unknown');
+    });
+
     it('are not exported if another view is opened while they are counted', async () => {
       showRelation({ filter: { class: 'Item', field: 'count', constraint: 'gt', compareTo: 1 } });
       await waitFor(() => getByText('2 objects'));

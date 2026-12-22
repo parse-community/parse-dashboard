@@ -52,14 +52,13 @@ export default class ExportSelectedRowsDialog extends React.Component {
 
   render() {
     const selectionLength = Object.keys(this.props.selection).length;
-    const fileSize =
-      new TextEncoder().encode(
-        JSON.stringify(
-          this.props.data,
-          null,
-          this.state.exportType === '.json' && this.state.indentation ? 2 : null
-        )
-      ).length / this.props.data.length;
+    const rows = this.props.data || [];
+    // The size of a row is estimated from the loaded rows, and is unknown without them
+    const fileSize = rows.length
+      ? new TextEncoder().encode(
+        JSON.stringify(rows, null, this.state.exportType === '.json' && this.state.indentation ? 2 : null)
+      ).length / rows.length
+      : undefined;
     return (
       <Modal
         type={Modal.Types.INFO}
@@ -86,7 +85,9 @@ export default class ExportSelectedRowsDialog extends React.Component {
                   Estimated row count: {this.props.count ?? 'unknown'}
                   <br />
                   Estimated export size:{' '}
-                  {this.props.count == null ? 'unknown' : this.formatBytes(fileSize * this.props.count)}
+                  {this.props.count == null || (fileSize === undefined && this.props.count > 0)
+                    ? 'unknown'
+                    : this.formatBytes((fileSize ?? 0) * this.props.count)}
                   <br />
                   <br />
                   ⚠️ Exporting all rows may severely impact server or database resources.
