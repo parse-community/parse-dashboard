@@ -36,6 +36,7 @@ const { BROWSER_LAST_LOCATION } = require('../../dashboard/Data/Browser/Browser.
 const BrowserTable = require('../../dashboard/Data/Browser/BrowserTable.react').default;
 const rootOptions = require('../../dashboard/rootOptions').default;
 const ColumnPreferences = require('../ColumnPreferences');
+const ClassPreferences = require('../ClassPreferences');
 
 const publicPermissions = () =>
   Object.fromEntries(
@@ -61,6 +62,9 @@ let changedAppId;
 let savedRows;
 // Callbacks that release the rows that are held back, or an error instead of them, or null to hold back none
 let heldResponses;
+// Callbacks that release the counts that are held back, or null to hold back none, and the error of counts
+let heldCounts;
+let countError;
 // Errors that are thrown in event listeners
 let errors;
 // The error of the server when a schema is changed, or null if it is changed
@@ -74,16 +78,18 @@ function handleError(event) {
   errors.push(event.error.message);
 }
 
-// The rows of the class Item that match an ID, a relation and a condition like `{ count: { $gt: 1 } }` at any level of
+// The rows of the class Item that match an ID, a relation and conditions like `{ count: { $gt: 1 } }` at any level of
 // the query
 function getMatchingRows(where) {
   const json = JSON.stringify(where);
   const limit = json.match(/"count":\{"\$gt":(\d+)\}/)?.[1];
+  const maximum = json.match(/"count":\{"\$lt":(\d+)\}/)?.[1];
   const [, owner, key] = json.match(/"\$relatedTo":\{"object":\{[^}]*"objectId":"(\w+)"\},"key":"(\w+)"\}/) ?? [];
   return rows.filter(
     ({ objectId, count }) =>
       (typeof where.objectId !== 'string' || objectId === where.objectId) &&
       (!limit || count > Number(limit)) &&
+      (!maximum || count < Number(maximum)) &&
       (!owner || relations[`${owner}.${key}`].includes(objectId))
   );
 }
@@ -95,6 +101,14 @@ async function request(method, path, data) {
   await new Promise(resolve => setTimeout(resolve));
   const [route, className] = path.split('/');
   // Queries for counts and for the settings of the dashboard are never held back
+  if (route === 'classes' && data.count) {
+    if (heldCounts) {
+      await new Promise(resolve => heldCounts.push(resolve));
+    }
+    if (countError) {
+      throw countError;
+    }
+  }
   if (route === 'classes' && schemas[className] && !data.count && heldResponses) {
     const error = await new Promise(resolve => heldResponses.push(resolve));
     if (error) {
@@ -227,6 +241,8 @@ beforeEach(() => {
   isRejected = false;
   savedRows = [];
   heldResponses = null;
+  heldCounts = null;
+  countError = null;
   errors = [];
   schemaError = null;
   observers = [];
@@ -786,16 +802,20 @@ describe('Data browser', () => {
       showRelation();
       await waitFor(() => getByText('3 objects'));
       await click('⮕');
+      await waitFor(() => expect(getNames()).toEqual(['C']));
       heldResponses = [];
-      await setMinimum(1);
+      dispatchMouseEvent(getByText('3'), 'contextmenu');
+      dispatchMouseEvent(await waitFor(() => getByText('Set filter')), 'mouseover');
+      await click('count less than 3');
+      await waitFor(() => expect(heldResponses).toHaveLength(2));
 
       // The response for the first page arrives before the one for the other page
       await release(1);
-      await waitFor(() => expect(getNames()).toEqual(['B', 'C']));
+      await waitFor(() => expect(getNames()).toEqual(['A', 'B']));
       await release(0);
       await new Promise(resolve => setTimeout(resolve, 50));
 
-      expect(getNames()).toEqual(['B', 'C']);
+      expect(getNames()).toEqual(['A', 'B']);
     });
 
     it('are filtered and counted if they are sorted while the filter is loading', async () => {
@@ -979,6 +999,164 @@ describe('Data browser', () => {
 
       expect(getNames()).toEqual(['C']);
       expect(getUrl()).toContain('filters=');
+    });
+
+    // The requests of the SDK with the path, after the request with the index
+    const getRequests = (path, from = 0) =>
+      Parse.CoreManager.getRESTController()
+        .request.mock.calls.slice(from)
+        .filter(call => call[1] === path)
+        .map(([, , data]) => data);
+
+    function selectRow(name) {
+      const row = [...container.querySelectorAll('.tableRow')].find(
+        element => element.textContent.match(/[ABC]/)?.[0] === name
+      );
+      dispatchMouseEvent(row.querySelector('input[type="checkbox"]'), 'click');
+    }
+
+    it('show the next page after a click on the arrow', async () => {
+      window.localStorage.setItem('browserLimit', '2');
+      showRelation({ Router: BrowserRouter });
+      await waitFor(() => getByText('3 objects'));
+
+      await click('⮕');
+
+      await waitFor(() => expect(getNames()).toEqual(['C']));
+      expect(getUrl()).toContain('skip=2');
+      expect(getByText('\'items\' on other1')).toBeDefined();
+    });
+
+    it('are given to a script of their class', async () => {
+      showRelation();
+      await waitFor(() => getByText('3 objects'));
+      selectRow('A');
+
+      await click('Script');
+      await click('Run script on selected row...');
+      await waitFor(() => getByText('Run'));
+      const buttons = [...document.querySelectorAll('[data-modal] button')];
+      dispatchMouseEvent(buttons.find(({ textContent }) => textContent === 'Run'), 'click');
+
+      await waitFor(() => expect(getRequests('functions/run')).toHaveLength(1));
+      expect(getRequests('functions/run')[0].object).toEqual({
+        __type: 'Pointer',
+        className: 'Item',
+        objectId: 'idA',
+      });
+      // The row is loaded again after the script
+      await waitFor(() =>
+        expect(getRequests('classes/Item').map(({ where }) => where)).toContainEqual({ objectId: { $in: ['idA'] } })
+      );
+    });
+
+    it('are exported from their class', async () => {
+      relations['other1.items'] = ['idA', 'idB'];
+      window.URL.createObjectURL = jest.fn(() => 'blob:export');
+      showRelation();
+      await waitFor(() => getByText('2 objects'));
+      selectRow('A');
+
+      await click('Data');
+      await click('Export 1 selected row');
+      let start = Parse.CoreManager.getRESTController().request.mock.calls.length;
+      await click('Export');
+      await waitFor(() => expect(getRequests('classes/Item', start)).toHaveLength(1));
+      expect(getRequests('classes/Item', start)[0].where).toEqual({ objectId: { $in: ['idA'] } });
+
+      await click('Data');
+      await click('Export all rows');
+      await waitFor(() => expect(document.querySelector('[data-modal]').textContent).toContain('Estimated row count: 2'));
+      enterText(document.querySelector('[data-modal] input[placeholder="export all"]'), 'export all');
+      start = Parse.CoreManager.getRESTController().request.mock.calls.length;
+      await click('Export');
+      await waitFor(() => expect(getRequests('classes/Item', start)).toHaveLength(1));
+      expect(JSON.stringify(getRequests('classes/Item', start)[0].where)).toContain('"$relatedTo"');
+    });
+
+    it('are estimated with all objects of the relation for an export of all rows, also with a filter', async () => {
+      showRelation({ filter: { class: 'Item', field: 'count', constraint: 'gt', compareTo: 1 } });
+      await waitFor(() => getByText('2 objects'));
+
+      await click('Data');
+      await click('Export all rows');
+
+      await waitFor(() => expect(document.querySelector('[data-modal]')?.textContent).toContain('Estimated row count: 3'));
+    });
+
+    it('are estimated as unknown for an export of all rows if they can not be counted', async () => {
+      showRelation({ filter: { class: 'Item', field: 'count', constraint: 'gt', compareTo: 1 } });
+      await waitFor(() => getByText('2 objects'));
+      countError = new Parse.Error(Parse.Error.INTERNAL_SERVER_ERROR, 'Server error.');
+
+      await click('Data');
+      await click('Export all rows');
+
+      await waitFor(() => expect(document.querySelector('[data-modal]')?.textContent).toContain('Estimated row count: unknown'));
+      expect(document.querySelector('[data-modal]').textContent).toContain('Estimated export size: unknown');
+    });
+
+    it('are estimated with an unknown size for an export of all rows if none matches the filter', async () => {
+      showRelation({ filter: { class: 'Item', field: 'count', constraint: 'gt', compareTo: 5 } });
+      await waitFor(() => getByText('No rows of this relation match the filter.'));
+
+      await click('Data');
+      await click('Export all rows');
+
+      await waitFor(() => expect(document.querySelector('[data-modal]')?.textContent).toContain('Estimated row count: 3'));
+      expect(document.querySelector('[data-modal]').textContent).toContain('Estimated export size: unknown');
+    });
+
+    it('are not exported if another view is opened while they are counted', async () => {
+      showRelation({ filter: { class: 'Item', field: 'count', constraint: 'gt', compareTo: 1 } });
+      await waitFor(() => getByText('2 objects'));
+      heldCounts = [];
+      await click('Data');
+      await click('Export all rows');
+      await waitFor(() => expect(heldCounts).toHaveLength(1));
+
+      await click('Item');
+      await waitFor(() => expect(getNames()).toEqual(['A', 'B', 'C']));
+      const held = heldCounts;
+      heldCounts = null;
+      held.forEach(release => release());
+      await waitFor(() => getByText('3 objects • Public Read and Write enabled'));
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      expect(document.querySelector('[data-modal]')).toBeNull();
+    });
+
+    it('have their filters saved and deleted for their class', async () => {
+      showRelation({ filter: { class: 'Item', field: 'count', constraint: 'gt', compareTo: 1 } });
+      await waitFor(() => getByText('2 objects'));
+      await click('Filtered');
+      const icon = name =>
+        [...document.querySelectorAll('#browserFilterPopover use')]
+          .find(use => use.getAttribute('xlink:href')?.endsWith(`#${name}`))
+          .closest('span');
+
+      dispatchMouseEvent(await waitFor(() => icon('down-solid')), 'click');
+      const nameInput = await waitFor(() => {
+        const input = document.querySelector('input[placeholder="Enter filter name..."]');
+        expect(input).not.toBeNull();
+        return input;
+      });
+      enterText(nameInput, 'Big');
+      dispatchMouseEvent(icon('check'), 'click');
+
+      await waitFor(() =>
+        expect(ClassPreferences.getPreferences(app.applicationId, 'Item').filters?.map(({ name }) => name)).toEqual([
+          'Big',
+        ])
+      );
+      expect(ClassPreferences.getPreferences(app.applicationId, 'Other').filters ?? []).toEqual([]);
+
+      await click('Filtered');
+      dispatchMouseEvent(await waitFor(() => icon('down-solid')), 'click');
+      dispatchMouseEvent(await waitFor(() => icon('trash-solid')), 'click');
+      await click('Delete');
+
+      await waitFor(() => expect(ClassPreferences.getPreferences(app.applicationId, 'Item').filters).toEqual([]));
     });
 
     it('are replaced by a hint if the relation is empty', async () => {
