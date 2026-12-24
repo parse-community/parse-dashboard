@@ -151,6 +151,7 @@ class PushNew extends DashboardView {
     this.subsection = 'Send New Push';
     this.state = {
       pushAudiencesFetched: false,
+      pushAudiencesError: null,
       deviceCount: null,
       initialAudienceId: null,
       newSegmentQuery: null,
@@ -174,9 +175,14 @@ class PushNew extends DashboardView {
       options.min = PushConstants.INITIAL_PAGE_SIZE;
       this.setState({ initialAudienceId: query.get('audienceId') });
     }
-    this.props.pushaudiences.dispatch(PushAudiencesStore.ActionTypes.FETCH, options).then(() => {
-      this.setState({ pushAudiencesFetched: true });
-    });
+    this.props.pushaudiences.dispatch(PushAudiencesStore.ActionTypes.FETCH, options).then(
+      () => {
+        this.setState({ pushAudiencesFetched: true });
+      },
+      error => {
+        this.setState({ pushAudiencesError: error.message });
+      }
+    );
 
     const available = this.context.isLocalizationAvailable();
     if (available) {
@@ -719,7 +725,6 @@ class PushNew extends DashboardView {
                       setField(`translation[${prevLocale}]`, null);
 
                       const { xhr, promise } = this.context.fetchPushLocaleDeviceCount(
-                        fields.audience_id,
                         this.getAudienceQuery(fields.audience_id),
                         this.state.locales
                       );
@@ -765,7 +770,6 @@ class PushNew extends DashboardView {
                     },
                     () => {
                       const { xhr, promise } = this.context.fetchPushLocaleDeviceCount(
-                        fields.audience_id,
                         this.getAudienceQuery(fields.audience_id),
                         this.state.locales
                       );
@@ -790,6 +794,7 @@ class PushNew extends DashboardView {
       >
         <PushAudiencesData
           loaded={this.state.pushAudiencesFetched}
+          loadError={this.state.pushAudiencesError}
           schema={schema}
           pushAudiencesStore={this.props.pushaudiences}
           current={fields.audience_id}

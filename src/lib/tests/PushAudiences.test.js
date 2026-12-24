@@ -41,8 +41,9 @@ const installationSchema = {
 // The query of an audience with only iOS devices
 const iosQuery = { deviceType: { $in: ['ios'] } };
 const userPointer = { __type: 'Pointer', className: '_User', objectId: 'user1' };
-// The number of devices by their app version, and of all devices
+// The number of devices by their app version, by their locale, and of all devices
 const sizes = { 1: 7, '1.0': 2 };
+const localeSizes = { de: 1, fr: 2 };
 const size = 3;
 
 let container;
@@ -127,6 +128,13 @@ function answer(method, route, data) {
     counts.push(where);
     if (isCountRejected) {
       throw new Parse.Error(Parse.Error.INVALID_QUERY, 'Regular expression is invalid.');
+    }
+    // A localized message is sent to the devices of the audience whose locale starts with the locale
+    const locale = where.$and
+      ?.map(({ localeIdentifier }) => localeIdentifier?.$regex?.match(/^\^\\Q(.+)\\E$/)?.[1])
+      .find(Boolean);
+    if (locale) {
+      return { results: [], count: localeSizes[locale] ?? 0 };
     }
     return { results: [], count: sizes[where.appVersion] ?? size };
   }
@@ -557,6 +565,16 @@ describe('Push audiences', () => {
     expect(audiences.map(({ name }) => name)).toEqual(['Fans']);
   });
 
+  it('shows that the audiences can not be loaded', async () => {
+    isListRejected = true;
+
+    openPage(PushAudiencesIndex, 'push/audiences');
+
+    await waitFor(() => getByText('Server error.'));
+    expect(getByText('The audiences can\'t be loaded')).toBeDefined();
+    expect(container.textContent).not.toContain('No push audiences to display yet.');
+  });
+
   it('shows the size of a new audience, and deletes it', async () => {
     await openDialog();
     await selectPlatform();
@@ -797,20 +815,31 @@ describe('Send a push', () => {
     expect(errors).toEqual([]);
   });
 
+  it('shows that the audiences can not be loaded, and sends a push to every device', async () => {
+    isListRejected = true;
+
+    openPage(PushNew, 'push/new');
+
+    await waitFor(() => getByText('The audiences can\'t be loaded: Server error.'));
+    // The loading animation over the list of audiences is hidden
+    expect(getRow('Everyone').closest('.loaderContainer').querySelector('.loaderParent').className).not.toContain('visible');
+    selectRow('Everyone');
+    expect((await sendPush('Hello')).where).toEqual({});
+  });
+
   describe('with localized messages', () => {
     beforeEach(() => {
       app.serverInfo.features.push.localization = true;
       app.supportedPushLocales = ['de', 'fr'];
-      // The number of devices by locale
-      jest.spyOn(AJAX, 'abortableGet').mockReturnValue({ xhr: {}, promise: Promise.resolve({ de: 1, fr: 2 }) });
+      jest.spyOn(AJAX, 'abortableGet');
     });
 
     // Turns localization on or off
     const toggleLocalization = () =>
       dispatchMouseEvent(getByText('Localize your message?').closest('.field').querySelector('.switch'), 'click');
 
-    async function addLocalizedMessage(text) {
-      await openForm('push/new?audienceId=everyone');
+    async function addLocalizedMessage(text, path = 'push/new?audienceId=everyone') {
+      await openForm(path);
       toggleLocalization();
       await click('Add a Localization');
       const input = await waitFor(() => {
@@ -820,6 +849,43 @@ describe('Send a push', () => {
       });
       enterText(input, text);
     }
+
+    it('shows the number of devices for the locale of a message', async () => {
+      await addLocalizedMessage('Hallo');
+
+      await waitFor(() => getByText(`${localeSizes.de} device`));
+      expect(counts).toContainEqual({ $and: [{}, { localeIdentifier: { $regex: '^\\Qde\\E' } }] });
+      expect(AJAX.abortableGet).not.toHaveBeenCalled();
+    });
+
+    it('shows no number of devices for the locale of a message if no audience is selected', async () => {
+      await addLocalizedMessage('Hallo', 'push/new');
+
+      await waitForAnswers();
+      expect(document.body.textContent).not.toMatch(/\d+ devices?/);
+      expect(counts.some(where => where.$and)).toBe(false);
+    });
+
+    it('shows no number of devices for the locale of a message if they can not be counted', async () => {
+      isCountRejected = true;
+
+      await addLocalizedMessage('Hallo');
+
+      await waitFor(() => expect(counts.some(where => where.$and)).toBe(true));
+      await waitForAnswers();
+      expect(document.body.textContent).not.toMatch(/\d+ devices?/);
+    });
+
+    it('shows the number of devices of an audience with a locale for the locale of a message', async () => {
+      audiences = [{ name: 'Germans', query: { localeIdentifier: 'de-DE' } }];
+
+      await addLocalizedMessage('Hallo', 'push/new?audienceId=audience1');
+
+      await waitFor(() => getByText(`${localeSizes.de} device`));
+      expect(counts).toContainEqual({
+        $and: [{ localeIdentifier: 'de-DE' }, { localeIdentifier: { $regex: '^\\Qde\\E' } }],
+      });
+    });
 
     it('sends a localized message', async () => {
       await addLocalizedMessage('Hallo');

@@ -45,6 +45,7 @@ class PushAudiencesIndex extends DashboardView {
     this.state = {
       availableDevices: [],
       loading: true,
+      loadError: null,
       audiences: new List(),
       showDeleteAudienceModal: false,
       deletionAudienceId: null,
@@ -63,7 +64,9 @@ class PushAudiencesIndex extends DashboardView {
         min: PushConstants.INITIAL_PAGE_SIZE,
         xhrKey: XHR_KEY,
       })
-      .then(() => {})
+      .catch(error => {
+        this.setState({ loadError: error.message });
+      })
       .finally(() => {
         this.setState({ loading: false });
       });
@@ -275,7 +278,17 @@ class PushAudiencesIndex extends DashboardView {
       ></FormModal>
     );
 
-    if (typeof data !== 'undefined') {
+    if (this.state.loadError) {
+      content = (
+        <div className={stylesTable.empty}>
+          <EmptyState
+            title="The audiences can't be loaded"
+            description={this.state.loadError}
+            icon="users-solid"
+          />
+        </div>
+      );
+    } else if (typeof data !== 'undefined') {
       if (data.size === 0) {
         content = <div className={stylesTable.empty}>{this.renderEmpty()}</div>;
       } else {
