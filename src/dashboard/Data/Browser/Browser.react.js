@@ -705,10 +705,16 @@ class Browser extends DashboardView {
 
     const queryString = queryParams.toString();
     // The path of the view, which can be the one of a relation
-    const { pathname } = this.props.location;
+    const { pathname, search } = this.props.location;
+    const url = queryString ? `${pathname}?${queryString}` : pathname;
+    if (url === pathname + search) {
+      // The URL stays the same if the default page size replaces a remembered one, so nothing else loads the page
+      this.prefetchData(this.props, this.context);
+      return;
+    }
 
     // Push new history entry instead of replacing to enable browser back button
-    this.props.navigate(queryString ? `${pathname}?${queryString}` : pathname);
+    this.props.navigate(url);
   }
 
   redirectToFirstClass(classList, context) {
