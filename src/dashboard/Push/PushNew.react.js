@@ -147,10 +147,14 @@ class PushNew extends DashboardView {
   constructor() {
     super();
     this.xhrs = [];
+    // The latest request for the number of devices of a locale, by audience query and locale
+    this.localeCountRequest = 0;
+    this.localeCountRequests = {};
     this.section = 'Push';
     this.subsection = 'Send New Push';
     this.state = {
       pushAudiencesFetched: false,
+      pushAudiencesError: null,
       deviceCount: null,
       initialAudienceId: null,
       newSegmentQuery: null,
@@ -160,7 +164,8 @@ class PushNew extends DashboardView {
       localizedMessages: [],
       locales: [],
       availableLocales: [],
-      localeDeviceCountMap: {},
+      // The number of devices by locale, by the query of an audience
+      localeDeviceCounts: {},
       loadingLocale: true,
     };
   }
@@ -174,9 +179,17 @@ class PushNew extends DashboardView {
       options.min = PushConstants.INITIAL_PAGE_SIZE;
       this.setState({ initialAudienceId: query.get('audienceId') });
     }
-    this.props.pushaudiences.dispatch(PushAudiencesStore.ActionTypes.FETCH, options).then(() => {
-      this.setState({ pushAudiencesFetched: true });
-    });
+    this.props.pushaudiences.dispatch(PushAudiencesStore.ActionTypes.FETCH, options).then(
+      () => {
+        this.setState({ pushAudiencesFetched: true }, () => {
+          // The devices of the audience in the URL can be counted once its query is loaded
+          this.fetchLocaleDeviceCounts(this.state.initialAudienceId, this.state.localizedMessages);
+        });
+      },
+      error => {
+        this.setState({ pushAudiencesError: error.message });
+      }
+    );
 
     const available = this.context.isLocalizationAvailable();
     if (available) {
@@ -214,6 +227,34 @@ class PushNew extends DashboardView {
     }
     const audiences = this.props.pushaudiences.data?.get('audiences');
     return audiences?.find(({ objectId }) => objectId === audienceId)?.query;
+  }
+
+  // Counts the devices of the audience for the locales of the localized messages
+  fetchLocaleDeviceCounts(audienceId, localizedMessages) {
+    const where = this.getAudienceQuery(audienceId);
+    if (!where || localizedMessages.length === 0) {
+      return;
+    }
+    // The counts are kept by audience, so that only those of the audience of the form are shown
+    const key = JSON.stringify(where);
+    const locales = localizedMessages.map(({ locale }) => locale);
+    const request = ++this.localeCountRequest;
+    locales.forEach(locale => (this.localeCountRequests[JSON.stringify([key, locale])] = request));
+    const { xhr, promise } = this.context.fetchPushLocaleDeviceCount(where, locales);
+    promise.then(counts => {
+      // Only the latest request for a locale is shown, and no number if its devices can't be counted
+      const latest = locales.filter(
+        locale => this.localeCountRequests[JSON.stringify([key, locale])] === request
+      );
+      const localeCounts = Object.fromEntries(latest.map(locale => [locale, counts[locale]]));
+      this.setState(({ localeDeviceCounts }) => ({
+        localeDeviceCounts: {
+          ...localeDeviceCounts,
+          [key]: { ...localeDeviceCounts[key], ...localeCounts },
+        },
+      }));
+    });
+    this.xhrs.push(xhr);
   }
 
   //TODO: scroll audience row into view if req.
@@ -659,6 +700,10 @@ class PushNew extends DashboardView {
               value={fields.translation_enable}
               onChange={value => {
                 setField('translation_enable', value || null);
+                // The audience can have changed while the localized messages were hidden
+                if (value) {
+                  this.fetchLocaleDeviceCounts(fields.audience_id, this.state.localizedMessages);
+                }
               }}
             />
           }
@@ -694,7 +739,11 @@ class PushNew extends DashboardView {
                       });
                       setField(`translation[${currentLocaleOption}]`, null);
                     }}
-                    deviceCount={this.state.localeDeviceCountMap[message.locale]}
+                    deviceCount={
+                      this.state.localeDeviceCounts[
+                        JSON.stringify(this.getAudienceQuery(fields.audience_id))
+                      ]?.[message.locale]
+                    }
                     onChangeValue={(id, locale, value) => {
                       const localizedMessages = this.state.localizedMessages;
                       localizedMessages[id] = {
@@ -718,15 +767,7 @@ class PushNew extends DashboardView {
                       availableLocales.unshift(prevLocale);
                       setField(`translation[${prevLocale}]`, null);
 
-                      const { xhr, promise } = this.context.fetchPushLocaleDeviceCount(
-                        fields.audience_id,
-                        this.getAudienceQuery(fields.audience_id),
-                        this.state.locales
-                      );
-                      promise.then(localeDeviceCountMap => {
-                        this.setState({ localeDeviceCountMap });
-                      });
-                      this.xhrs.push(xhr);
+                      this.fetchLocaleDeviceCounts(fields.audience_id, localizedMessages);
 
                       this.setState({
                         localizedMessages,
@@ -764,15 +805,7 @@ class PushNew extends DashboardView {
                       availableLocales: this.state.availableLocales.slice(1),
                     },
                     () => {
-                      const { xhr, promise } = this.context.fetchPushLocaleDeviceCount(
-                        fields.audience_id,
-                        this.getAudienceQuery(fields.audience_id),
-                        this.state.locales
-                      );
-                      promise.then(localeDeviceCountMap => {
-                        this.setState({ localeDeviceCountMap });
-                      });
-                      this.xhrs.push(xhr);
+                      this.fetchLocaleDeviceCounts(fields.audience_id, this.state.localizedMessages);
                     }
                   );
                 }}
@@ -790,14 +823,18 @@ class PushNew extends DashboardView {
       >
         <PushAudiencesData
           loaded={this.state.pushAudiencesFetched}
+          loadError={this.state.pushAudiencesError}
           schema={schema}
           pushAudiencesStore={this.props.pushaudiences}
           current={fields.audience_id}
           onChange={(audienceId, query) => {
             setField('audience_id', audienceId);
-            if (audienceId === PushConstants.NEW_SEGMENT_ID) {
-              this.setState({ newSegmentQuery: query });
-            }
+            const newSegmentQuery =
+              audienceId === PushConstants.NEW_SEGMENT_ID ? query : this.state.newSegmentQuery;
+            // The devices of the localized messages are counted for the audience
+            this.setState({ newSegmentQuery }, () => {
+              this.fetchLocaleDeviceCounts(audienceId, this.state.localizedMessages);
+            });
           }}
         />
       </Fieldset>
