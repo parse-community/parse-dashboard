@@ -2609,101 +2609,103 @@ class Browser extends DashboardView {
       query.limit(objectIds.length);
     }
 
-    const processObjects = objects => {
-      const classColumns = this.getClassColumns(className, false);
-      // create object with classColumns as property keys needed for ColumnPreferences.getOrder function
-      const columnsObject = {};
-      classColumns.forEach(column => {
-        columnsObject[column.name] = column;
-      });
-      // get ordered list of class columns
-      const columns = ColumnPreferences.getOrder(
-        columnsObject,
-        this.context.applicationId,
-        className
-      ).filter(column => column.visible);
+    const classColumns = this.getClassColumns(className, false);
+    // create object with classColumns as property keys needed for ColumnPreferences.getOrder function
+    const columnsObject = {};
+    classColumns.forEach(column => {
+      columnsObject[column.name] = column;
+    });
+    // get ordered list of class columns
+    const columns = ColumnPreferences.getOrder(
+      columnsObject,
+      this.context.applicationId,
+      className
+    ).filter(column => column.visible);
 
+    // The text of an object in the file
+    const formatObject = object => {
       if (type === '.json') {
-        const element = document.createElement('a');
-        const file = new Blob(
-          [
-            JSON.stringify(
-              objects.map(obj => {
-                const json = obj._toFullJSON();
-                delete json.__type;
-                return json;
-              }),
-              null,
-              indentation ? 2 : null
-            ),
-          ],
-          { type: 'application/json' }
-        );
-        element.href = URL.createObjectURL(file);
-        element.download = `${className}.json`;
-        document.body.appendChild(element); // Required for this to work in FireFox
-        element.click();
-        document.body.removeChild(element);
-        return;
+        const json = object._toFullJSON();
+        delete json.__type;
+        // Indented as an object in the indented list of objects
+        return indentation
+          ? `  ${JSON.stringify(json, null, 2).replace(/\n/g, '\n  ')}`
+          : JSON.stringify(json);
       }
-
-      let csvString = columns.map(column => column.name).join(',') + '\n';
-      for (const object of objects) {
-        const row = columns
-          .map(column => {
-            const type = columnsObject[column.name].type;
-            if (column.name === 'objectId') {
-              return object.id;
-            } else if (type === 'Relation' || type === 'Pointer') {
-              if (object.get(column.name)) {
-                return object.get(column.name).id;
-              } else {
-                return '';
-              }
+      return columns
+        .map(column => {
+          const type = columnsObject[column.name].type;
+          if (column.name === 'objectId') {
+            return object.id;
+          } else if (type === 'Relation' || type === 'Pointer') {
+            if (object.get(column.name)) {
+              return object.get(column.name).id;
             } else {
-              let colValue;
-              if (column.name === 'ACL') {
-                colValue = object.getACL();
+              return '';
+            }
+          } else {
+            let colValue;
+            if (column.name === 'ACL') {
+              colValue = object.getACL();
+            } else {
+              colValue = object.get(column.name);
+            }
+            // Stringify objects and arrays
+            if (
+              Object.prototype.toString.call(colValue) === '[object Object]' ||
+              Object.prototype.toString.call(colValue) === '[object Array]'
+            ) {
+              colValue = JSON.stringify(colValue);
+            }
+            if (typeof colValue === 'string') {
+              if (colValue.includes('"')) {
+                // Has quote in data, escape and quote
+                // If the value contains both a quote and delimiter, adding quotes and escaping will take care of both scenarios
+                colValue = colValue.split('"').join('""');
+                return `"${colValue}"`;
+              } else if (colValue.includes(',')) {
+                // Has delimiter in data, surround with quote (which the value doesn't already contain)
+                return `"${colValue}"`;
               } else {
-                colValue = object.get(column.name);
-              }
-              // Stringify objects and arrays
-              if (
-                Object.prototype.toString.call(colValue) === '[object Object]' ||
-                Object.prototype.toString.call(colValue) === '[object Array]'
-              ) {
-                colValue = JSON.stringify(colValue);
-              }
-              if (typeof colValue === 'string') {
-                if (colValue.includes('"')) {
-                  // Has quote in data, escape and quote
-                  // If the value contains both a quote and delimiter, adding quotes and escaping will take care of both scenarios
-                  colValue = colValue.split('"').join('""');
-                  return `"${colValue}"`;
-                } else if (colValue.includes(',')) {
-                  // Has delimiter in data, surround with quote (which the value doesn't already contain)
-                  return `"${colValue}"`;
-                } else {
-                  // No quote or delimiter, just include plainly
-                  return `${colValue}`;
-                }
-              } else if (colValue === undefined) {
-                // Export as empty CSV field
-                return '';
-              } else {
+                // No quote or delimiter, just include plainly
                 return `${colValue}`;
               }
+            } else if (colValue === undefined) {
+              // Export as empty CSV field
+              return '';
+            } else {
+              return `${colValue}`;
             }
-          })
-          .join(',');
-        csvString += row + '\n';
-      }
+          }
+        })
+        .join(',');
+    };
 
-      // Deliver to browser to download file
+    // The texts before, between and after the objects of a file
+    let [start, separator, end] = ['[', ',', ']'];
+    if (type !== '.json') {
+      [start, separator, end] = [`${columns.map(column => column.name).join(',')}\n`, '\n', '\n'];
+    } else if (indentation) {
+      [start, separator, end] = ['[\n', ',\n', '\n]'];
+    }
+
+    // Downloads a file of the texts of objects, which stay separate parts because browsers limit the length of a text
+    const writeFile = texts => {
+      let parts = [type === '.json' ? '[]' : start];
+      if (texts.length > 0) {
+        parts = [start];
+        texts.forEach((text, index) => {
+          if (index > 0) {
+            parts.push(separator);
+          }
+          parts.push(text);
+        });
+        parts.push(end);
+      }
       const element = document.createElement('a');
-      const file = new Blob([csvString], { type: 'text/csv' });
+      const file = new Blob(parts, { type: type === '.json' ? 'application/json' : 'text/csv' });
       element.href = URL.createObjectURL(file);
-      element.download = `${className}.csv`;
+      element.download = `${className}${type === '.json' ? '.json' : '.csv'}`;
       document.body.appendChild(element); // Required for this to work in FireFox
       element.click();
       document.body.removeChild(element);
@@ -2711,33 +2713,35 @@ class Browser extends DashboardView {
 
     try {
       if (!rows['*']) {
-        processObjects(await query.find({ useMasterKey: true }));
+        writeFile((await query.find({ useMasterKey: true })).map(formatObject));
       } else {
         // Large exports are split into files of up to 1 GB
-        const maxFileSize = Math.pow(2, 30);
-        let batch = [];
-        let batchSize = 0;
+        const maxFileSize = 2 ** 30;
+        const encoder = new TextEncoder();
+        const emptyFileSize = encoder.encode(start + end).length;
+        let texts = [];
+        let fileSize = emptyFileSize;
         let exportedCount = 0;
-        let fileCount = 0;
         await query.eachBatch(
           objects => {
-            batch.push(...objects);
-            batchSize += new TextEncoder().encode(JSON.stringify(objects)).length;
+            for (const object of objects) {
+              const text = formatObject(object);
+              const size = encoder.encode(text).length + separator.length;
+              if (texts.length > 0 && fileSize + size > maxFileSize) {
+                writeFile(texts);
+                texts = [];
+                fileSize = emptyFileSize;
+              }
+              texts.push(text);
+              fileSize += size;
+            }
             exportedCount += objects.length;
             this.setState({ exportingCount: exportedCount });
-            if (batchSize >= maxFileSize) {
-              processObjects(batch);
-              fileCount++;
-              batch = [];
-              batchSize = 0;
-            }
           },
           { useMasterKey: true }
         );
         // The last objects, or only the column names if there are none
-        if (batch.length > 0 || fileCount === 0) {
-          processObjects(batch);
-        }
+        writeFile(texts);
       }
     } catch (error) {
       this.showNote(error.message, true);

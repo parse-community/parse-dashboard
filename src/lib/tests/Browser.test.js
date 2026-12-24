@@ -1251,33 +1251,53 @@ describe('Data browser', () => {
       jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
     });
 
-    const getLines = file =>
+    const getText = file =>
       new Promise(resolve => {
         const reader = new FileReader();
-        reader.onload = () => resolve(reader.result.trim().split('\n'));
+        reader.onload = () => resolve(reader.result);
         reader.readAsText(file);
       });
+    const getLines = async file => (await getText(file)).trim().split('\n');
 
     async function exportAllRows(beforeExport) {
       await click('Data');
       await click('Export all rows');
       enterText(await waitFor(() => getDialogField('input[placeholder="export all"]')), 'export all');
-      beforeExport?.();
+      await beforeExport?.();
       await click('Export');
     }
+
+    // Chooses the JSON format in the dialog of the export, with or without indentation
+    async function chooseJson(indentation) {
+      dispatchMouseEvent(getDialogField('[role="combobox"]'), 'click');
+      const option = await waitFor(() => {
+        const element = [...document.querySelectorAll('[role="option"]')].find(({ textContent }) => textContent === '.json');
+        if (!element) {
+          throw new Error('No option .json');
+        }
+        return element;
+      });
+      dispatchMouseEvent(option, 'click');
+      if (!indentation) {
+        dispatchMouseEvent(await waitFor(() => getDialogField('.switch')), 'click');
+      }
+    }
+
+    const createRows = count =>
+      Array.from({ length: count }, (_, i) => ({ objectId: `id${String(i).padStart(3, '0')}`, name: `name ${i}`, count: i }));
 
     it.each([
       ['a multiple of 100', 100],
       ['not a multiple of 100', 150],
     ])('writes a file with all rows if their number is %s', async (_, count) => {
-      rows = Array.from({ length: count }, (_, i) => ({ objectId: `id${String(i).padStart(3, '0')}`, name: `name ${i}`, count: i }));
+      rows = createRows(count);
       showBrowser();
       await waitFor(() => getByText(`${count} objects • Public Read and Write enabled`));
 
       await exportAllRows();
 
       await waitFor(() => expect(files).toHaveLength(1));
-      expect(await getLines(files[0])).toHaveLength(count + 1);
+      expect(await getText(files[0])).toBe(`objectId,name,count\n${rows.map(row => `${row.objectId},${row.name},${row.count}\n`).join('')}`);
       await waitFor(() => expect(document.body.textContent).not.toContain('Exporting'));
     });
 
@@ -1289,33 +1309,65 @@ describe('Data browser', () => {
       await exportAllRows();
 
       await waitFor(() => expect(files).toHaveLength(1));
-      expect(await getLines(files[0])).toEqual(['objectId,name,count']);
+      expect(await getText(files[0])).toBe('objectId,name,count\n');
       await waitFor(() => expect(document.body.textContent).not.toContain('Exporting'));
     });
 
-    // Exports 150 rows, of which the batches that contain the row with the given ID are 1 GB large
-    async function exportLargeRows(largeId) {
-      rows = Array.from({ length: 150 }, (_, i) => ({ objectId: `id${String(i).padStart(3, '0')}`, name: `name ${i}`, count: i }));
+    it.each([
+      ['with', true, 2],
+      ['without', false, undefined],
+    ])('writes the rows into a JSON file %s indentation', async (_, indentation, space) => {
+      rows = createRows(150);
+      showBrowser();
+      await waitFor(() => getByText('150 objects • Public Read and Write enabled'));
+
+      await exportAllRows(() => chooseJson(indentation));
+
+      await waitFor(() => expect(files).toHaveLength(1));
+      const text = await getText(files[0]);
+      const objects = JSON.parse(text);
+      expect(objects).toHaveLength(150);
+      expect(objects[149]).toEqual({ className: 'Item', objectId: 'id149', name: 'name 149', count: 149 });
+      expect(text).toBe(JSON.stringify(objects, null, space));
+    });
+
+    it('writes a JSON file without objects if there are no rows', async () => {
+      rows = [];
+      showBrowser();
+      await waitFor(() => getByText('0 objects • Public Read and Write enabled'));
+
+      await exportAllRows(() => chooseJson(true));
+
+      await waitFor(() => expect(files).toHaveLength(1));
+      expect(await getText(files[0])).toBe('[]');
+    });
+
+    // Exports 150 rows, of which the first and the 101st have the given size, and returns the number of lines of each file
+    async function exportLargeRows(size) {
+      rows = createRows(150);
       showBrowser();
       await waitFor(() => getByText('150 objects • Public Read and Write enabled'));
       await exportAllRows(() => {
         const { encode } = TextEncoder.prototype;
         jest.spyOn(TextEncoder.prototype, 'encode').mockImplementation(function (text) {
-          return typeof text === 'string' && text.includes(`"${largeId}"`) ? { length: 2 ** 30 } : encode.call(this, text);
+          return /^id(000|100),/.test(text) ? { length: size } : encode.call(this, text);
         });
       });
       await waitFor(() => expect(files).not.toHaveLength(0));
       await waitFor(() => expect(document.body.textContent).not.toContain('Exporting'));
-      // The number of lines of each file
       return Promise.all(files.map(async file => (await getLines(file)).length));
     }
 
-    it('splits the rows into files of up to 1 GB', async () => {
-      expect(await exportLargeRows('id000')).toEqual([101, 51]);
+    it('starts a new file before the rows of a file exceed 1 GB', async () => {
+      expect(await exportLargeRows(2 ** 29)).toEqual([101, 51]);
     });
 
-    it('writes no file without rows after the last rows reach 1 GB', async () => {
-      expect(await exportLargeRows('id149')).toEqual([151]);
+    it('writes the rows into one file if they do not exceed 1 GB', async () => {
+      expect(await exportLargeRows(2 ** 29 - 2 ** 20)).toEqual([151]);
+    });
+
+    it('writes a row that exceeds 1 GB into its own file', async () => {
+      expect(await exportLargeRows(2 ** 31)).toEqual([2, 100, 2, 50]);
     });
 
     it('shows the error if the rows can not be loaded, and ends the export', async () => {
