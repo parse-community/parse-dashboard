@@ -1,3 +1,10 @@
+## [10.0.1-alpha.34](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.33...10.0.1-alpha.34) (2026-12-24)
+
+
+### Bug Fixes
+
+* Changing the page size to 100 doesn't load the rows in the data browser ([#3603](https://github.com/parse-community/parse-dashboard/issues/3603)) ([21f31ae](https://github.com/parse-community/parse-dashboard/commit/21f31aeeab2c27b07b360e8e1206812986056dfc))
+
 ## [10.0.1-alpha.33](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.32...10.0.1-alpha.33) (2026-12-24)
 
 
