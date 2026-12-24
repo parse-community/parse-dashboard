@@ -1,3 +1,10 @@
+## [10.0.1-alpha.35](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.34...10.0.1-alpha.35) (2026-12-24)
+
+
+### Bug Fixes
+
+* Export of all rows can write no file and doesn't split large exports ([#3604](https://github.com/parse-community/parse-dashboard/issues/3604)) ([6f59c13](https://github.com/parse-community/parse-dashboard/commit/6f59c13c694b75336d47f3b3696b48dc3615f6cd))
+
 ## [10.0.1-alpha.34](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.33...10.0.1-alpha.34) (2026-12-24)
 
 
