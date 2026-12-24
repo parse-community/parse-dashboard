@@ -147,6 +147,8 @@ class PushNew extends DashboardView {
   constructor() {
     super();
     this.xhrs = [];
+    // The number of times that the audience was changed, for the device counts of an audience
+    this.audienceChanges = 0;
     this.section = 'Push';
     this.subsection = 'Send New Push';
     this.state = {
@@ -224,11 +226,19 @@ class PushNew extends DashboardView {
 
   // Counts the devices of the audience for the locales of the localized messages
   fetchLocaleDeviceCounts(audienceId, localizedMessages) {
+    if (localizedMessages.length === 0) {
+      return;
+    }
+    const { audienceChanges } = this;
     const { xhr, promise } = this.context.fetchPushLocaleDeviceCount(
       this.getAudienceQuery(audienceId),
       localizedMessages.map(({ locale }) => locale)
     );
     promise.then(counts => {
+      // The counts of an audience that is no longer selected aren't shown
+      if (audienceChanges !== this.audienceChanges) {
+        return;
+      }
       // A count that arrives later doesn't remove the counts of other locales
       this.setState(({ localeDeviceCountMap }) => ({
         localeDeviceCountMap: { ...localeDeviceCountMap, ...counts },
@@ -801,9 +811,13 @@ class PushNew extends DashboardView {
           current={fields.audience_id}
           onChange={(audienceId, query) => {
             setField('audience_id', audienceId);
-            if (audienceId === PushConstants.NEW_SEGMENT_ID) {
-              this.setState({ newSegmentQuery: query });
-            }
+            // The devices of the localized messages are counted again for the audience
+            this.audienceChanges++;
+            const newSegmentQuery =
+              audienceId === PushConstants.NEW_SEGMENT_ID ? query : this.state.newSegmentQuery;
+            this.setState({ newSegmentQuery, localeDeviceCountMap: {} }, () => {
+              this.fetchLocaleDeviceCounts(audienceId, this.state.localizedMessages);
+            });
           }}
         />
       </Fieldset>

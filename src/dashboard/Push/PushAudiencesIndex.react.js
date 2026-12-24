@@ -19,6 +19,7 @@ import PushAudiencesIndexRow from './PushAudiencesIndexRow.react';
 import queryFromFilters from 'lib/queryFromFilters';
 import React from 'react';
 import SidebarAction from 'components/Sidebar/SidebarAction';
+import styles from './PushAudiencesIndex.scss';
 import stylesTable from 'dashboard/TableView.scss';
 import subscribeTo from 'lib/subscribeTo';
 import TableHeader from 'components/Table/TableHeader.react';
@@ -278,7 +279,7 @@ class PushAudiencesIndex extends DashboardView {
       ></FormModal>
     );
 
-    // An audience that is created after the audiences can't be loaded is listed
+    // Audiences that were loaded before or created afterwards are listed with the error
     if (this.state.loadError && !data?.size) {
       content = (
         <div className={stylesTable.empty}>
@@ -295,6 +296,11 @@ class PushAudiencesIndex extends DashboardView {
       } else {
         content = (
           <div className={stylesTable.rows}>
+            {this.state.loadError ? (
+              <div className={styles.loadError}>
+                {`The audiences can't be loaded: ${this.state.loadError}`}
+              </div>
+            ) : null}
             <table>
               <tbody>{data.map(row => this.renderRow(row))}</tbody>
             </table>
