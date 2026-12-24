@@ -80,6 +80,8 @@ function handleError(event) {
 
 // The error of the server for the batches in which objects are exported
 let exportError;
+// Whether the last batch of an export was answered
+let isExportLoaded;
 
 // The rows of the class Item that match an ID, a relation and conditions like `{ count: { $gt: 1 } }` at any level of
 // the query, also the rows after an ID by which objects are exported in batches
@@ -157,9 +159,11 @@ async function request(method, path, data) {
     const results = getMatchingRows(data.where);
     // The batches of an export are limited like on Parse Server
     const end = data.order === 'objectId' ? (data.skip ?? 0) + data.limit : undefined;
-    return data.count
-      ? { results: [], count: results.length }
-      : { results: results.slice(data.skip ?? 0, end) };
+    const batch = results.slice(data.skip ?? 0, end);
+    if (data.order === 'objectId' && batch.length < data.limit) {
+      isExportLoaded = true;
+    }
+    return data.count ? { results: [], count: results.length } : { results: batch };
   }
   if (path === 'classes/Other') {
     if (isRejected && !data.count) {
@@ -253,6 +257,7 @@ beforeEach(() => {
   heldCounts = null;
   countError = null;
   exportError = null;
+  isExportLoaded = false;
   errors = [];
   schemaError = null;
   observers = [];
@@ -1350,7 +1355,7 @@ describe('Data browser', () => {
       await exportAllRows(() => {
         jest.spyOn(TextEncoder.prototype, 'encode').mockImplementation(text => ({ length: sizes[text.split(',')[0]] ?? 0 }));
       });
-      await waitFor(() => expect(files).not.toHaveLength(0));
+      await waitFor(() => expect(isExportLoaded).toBe(true));
       await waitFor(() => expect(document.body.textContent).not.toContain('Exporting'));
       return Promise.all(files.map(async file => (await getLines(file)).length));
     }
