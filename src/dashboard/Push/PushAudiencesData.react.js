@@ -70,7 +70,7 @@ export default class PushAudiencesData extends React.Component {
   }
 
   componentWillReceiveProps(props) {
-    if (props.loaded) {
+    if (props.loaded || props.loadError) {
       this.setState({ loading: false });
     }
   }
@@ -150,7 +150,7 @@ export default class PushAudiencesData extends React.Component {
   }
 
   render() {
-    const { pushAudiencesStore, current, ...otherProps } = this.props;
+    const { pushAudiencesStore, current, loadError, ...otherProps } = this.props;
 
     const pushAudienceData = pushAudiencesStore.data;
     let audiences = null;
@@ -161,7 +161,9 @@ export default class PushAudiencesData extends React.Component {
       showMore = pushAudienceData.get('showMore') || false;
     }
 
-    const showMoreContent = showMore ? (
+    const showMoreContent = loadError ? (
+      <div className={styles.showMoreWrap}>{`The audiences can't be loaded: ${loadError}`}</div>
+    ) : showMore ? (
       <div className={styles.showMoreWrap}>
         <Button
           value={this.state.loading ? 'Fetching all audiences' : 'Show all audiences'}
