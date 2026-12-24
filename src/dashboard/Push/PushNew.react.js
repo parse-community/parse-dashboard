@@ -689,6 +689,10 @@ class PushNew extends DashboardView {
               value={fields.translation_enable}
               onChange={value => {
                 setField('translation_enable', value || null);
+                // The audience can have changed while the localized messages were hidden
+                if (value) {
+                  this.fetchLocaleDeviceCounts(fields.audience_id, this.state.localizedMessages);
+                }
               }}
             />
           }
