@@ -179,7 +179,12 @@ class PushNew extends DashboardView {
     }
     this.props.pushaudiences.dispatch(PushAudiencesStore.ActionTypes.FETCH, options).then(
       () => {
-        this.setState({ pushAudiencesFetched: true });
+        this.setState({ pushAudiencesFetched: true }, () => {
+          // The devices of the audience in the URL can be counted once its query is loaded
+          if (this.audienceChanges === 0 && this.state.initialAudienceId) {
+            this.fetchLocaleDeviceCounts(this.state.initialAudienceId, this.state.localizedMessages);
+          }
+        });
       },
       error => {
         this.setState({ pushAudiencesError: error.message });

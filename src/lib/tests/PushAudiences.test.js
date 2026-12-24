@@ -946,6 +946,41 @@ describe('Send a push', () => {
       await waitFor(() => getByText(`${audienceLocaleSizes.de} devices`));
     });
 
+    it('shows the number of devices for the locale of a message that is added before the audiences are loaded', async () => {
+      audiences = [{ name: 'Germans', query: { localeIdentifier: 'de-DE' } }];
+      hold('push_audiences');
+      openPage(PushNew, 'push/new?audienceId=audience1');
+      await waitFor(() => getByText('Localize your message?'));
+      toggleLocalization();
+      await click('Add a Localization');
+      await waitFor(() => expect(document.querySelector('textarea[placeholder="Type your localized message\u2026"]')).not.toBeNull());
+
+      const answers = held.push_audiences;
+      delete held.push_audiences;
+      answers.forEach(answer => answer());
+
+      await waitFor(() => getByText(`${audienceLocaleSizes.de} devices`));
+    });
+
+    it('shows the number of devices of an audience that is selected before the audiences are loaded', async () => {
+      audiences = [{ name: 'Germans', query: { localeIdentifier: 'de-DE' } }];
+      hold('push_audiences');
+      openPage(PushNew, 'push/new?audienceId=audience1');
+      await waitFor(() => getByText('Localize your message?'));
+      toggleLocalization();
+      await click('Add a Localization');
+      selectRow('Everyone');
+      await waitFor(() => getByText(`${localeSizes.de} device`));
+
+      const answers = held.push_audiences;
+      delete held.push_audiences;
+      answers.forEach(answer => answer());
+      await waitFor(() => getByText('Germans'));
+      await waitForAnswers();
+
+      expect(getByText(`${localeSizes.de} device`)).toBeDefined();
+    });
+
     it('shows no number of devices of an audience that was selected before', async () => {
       audiences = [{ name: 'Germans', query: { localeIdentifier: 'de-DE' } }];
       await openForm('push/new?audienceId=everyone');
