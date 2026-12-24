@@ -1015,6 +1015,27 @@ describe('Data browser', () => {
       dispatchMouseEvent(row.querySelector('input[type="checkbox"]'), 'click');
     }
 
+    it('show page size 100 if a smaller page size was remembered', async () => {
+      window.localStorage.setItem('browserLimit', '2');
+      showRelation({ Router: BrowserRouter });
+      await waitFor(() => getByText('3 objects'));
+      const { calls } = Parse.CoreManager.getRESTController().request.mock;
+      const requestCount = calls.length;
+
+      const select = container.querySelector('select');
+      select.value = '100';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+
+      await waitFor(() =>
+        expect(
+          calls
+            .slice(requestCount)
+            .some(([, path, data]) => path === 'classes/Item' && !data.count && data.limit === 100 && data.where.$relatedTo)
+        ).toBe(true)
+      );
+      expect(getByText('\'items\' on other1')).toBeDefined();
+    });
+
     it('show the next page after a click on the arrow', async () => {
       window.localStorage.setItem('browserLimit', '2');
       showRelation({ Router: BrowserRouter });
@@ -1241,6 +1262,36 @@ describe('Data browser', () => {
       select.dispatchEvent(new Event('change', { bubbles: true }));
       await waitFor(() => expect(getUrl()).toContain(`limit=${size}`));
     }
+
+    it('loads the rows of page size 100 if a smaller page size was remembered', async () => {
+      window.localStorage.setItem('browserLimit', '10');
+      await renderAtUrl();
+      const { calls } = Parse.CoreManager.getRESTController().request.mock;
+      const requestCount = calls.length;
+
+      const select = container.querySelector('select');
+      select.value = '100';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+
+      await waitFor(() =>
+        expect(calls.slice(requestCount).some(([, path, data]) => path === 'classes/Item' && !data.count && data.limit === 100)).toBe(true)
+      );
+      expect(getUrl()).toBe('/apps/App/browser/Item');
+      expect(window.localStorage.getItem('browserLimit')).toBe('100');
+    });
+
+    it('removes the page size from the URL if page size 100 is chosen', async () => {
+      await renderAtUrl();
+      await setPageSize(20);
+      // Lets the page render the URL with the page size
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      const select = container.querySelector('select');
+      select.value = '100';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+
+      await waitFor(() => expect(getUrl()).toBe('/apps/App/browser/Item'));
+    });
 
     it.each([100, 10])('leads back to the previous class if a class without objects was opened with page size %s', async size => {
       window.localStorage.setItem('browserLimit', `${size}`);
