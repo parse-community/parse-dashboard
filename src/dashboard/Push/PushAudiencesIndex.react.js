@@ -278,7 +278,8 @@ class PushAudiencesIndex extends DashboardView {
       ></FormModal>
     );
 
-    if (this.state.loadError) {
+    // An audience that is created after the audiences can't be loaded is listed
+    if (this.state.loadError && !data?.size) {
       content = (
         <div className={stylesTable.empty}>
           <EmptyState

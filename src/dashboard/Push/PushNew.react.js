@@ -222,6 +222,21 @@ class PushNew extends DashboardView {
     return audiences?.find(({ objectId }) => objectId === audienceId)?.query;
   }
 
+  // Counts the devices of the audience for the locales of the localized messages
+  fetchLocaleDeviceCounts(audienceId, localizedMessages) {
+    const { xhr, promise } = this.context.fetchPushLocaleDeviceCount(
+      this.getAudienceQuery(audienceId),
+      localizedMessages.map(({ locale }) => locale)
+    );
+    promise.then(counts => {
+      // A count that arrives later doesn't remove the counts of other locales
+      this.setState(({ localeDeviceCountMap }) => ({
+        localeDeviceCountMap: { ...localeDeviceCountMap, ...counts },
+      }));
+    });
+    this.xhrs.push(xhr);
+  }
+
   //TODO: scroll audience row into view if req.
 
   handlePushSubmit(changes) {
@@ -724,14 +739,7 @@ class PushNew extends DashboardView {
                       availableLocales.unshift(prevLocale);
                       setField(`translation[${prevLocale}]`, null);
 
-                      const { xhr, promise } = this.context.fetchPushLocaleDeviceCount(
-                        this.getAudienceQuery(fields.audience_id),
-                        this.state.locales
-                      );
-                      promise.then(localeDeviceCountMap => {
-                        this.setState({ localeDeviceCountMap });
-                      });
-                      this.xhrs.push(xhr);
+                      this.fetchLocaleDeviceCounts(fields.audience_id, localizedMessages);
 
                       this.setState({
                         localizedMessages,
@@ -769,14 +777,7 @@ class PushNew extends DashboardView {
                       availableLocales: this.state.availableLocales.slice(1),
                     },
                     () => {
-                      const { xhr, promise } = this.context.fetchPushLocaleDeviceCount(
-                        this.getAudienceQuery(fields.audience_id),
-                        this.state.locales
-                      );
-                      promise.then(localeDeviceCountMap => {
-                        this.setState({ localeDeviceCountMap });
-                      });
-                      this.xhrs.push(xhr);
+                      this.fetchLocaleDeviceCounts(fields.audience_id, this.state.localizedMessages);
                     }
                   );
                 }}

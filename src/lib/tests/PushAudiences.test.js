@@ -575,6 +575,21 @@ describe('Push audiences', () => {
     expect(container.textContent).not.toContain('No push audiences to display yet.');
   });
 
+  it('shows an audience that is created after the audiences can not be loaded', async () => {
+    isListRejected = true;
+    openPage(PushAudiencesIndex, 'push/audiences');
+    await waitFor(() => getByText('Server error.'));
+    await waitForAnswers();
+
+    await click('Create an audience');
+    await waitFor(() => getByText('Create a new audience'));
+    await selectPlatform();
+    enterName('Fans');
+    await click('Use this audience');
+
+    await waitFor(() => expect(document.querySelector('.colName')?.firstChild.textContent).toBe('Fans'));
+  });
+
   it('shows the size of a new audience, and deletes it', async () => {
     await openDialog();
     await selectPlatform();
@@ -854,8 +869,28 @@ describe('Send a push', () => {
       await addLocalizedMessage('Hallo');
 
       await waitFor(() => getByText(`${localeSizes.de} device`));
-      expect(counts).toContainEqual({ $and: [{}, { localeIdentifier: { $regex: '^\\Qde\\E' } }] });
+      // Only the locale of the message is counted
+      expect(counts.filter(where => where.$and)).toEqual([{ $and: [{}, { localeIdentifier: { $regex: '^\\Qde\\E' } }] }]);
       expect(AJAX.abortableGet).not.toHaveBeenCalled();
+    });
+
+    it('shows the number of devices for each locale if the devices of an earlier message are counted last', async () => {
+      await openForm('push/new?audienceId=everyone');
+      toggleLocalization();
+      hold('classes/_Installation');
+      await click('Add a Localization');
+      await waitFor(() => expect(held['classes/_Installation']).toHaveLength(1));
+      const [answerFirst] = held['classes/_Installation'].splice(0);
+
+      await click('Add a Localization');
+      await waitFor(() => expect(held['classes/_Installation']).toHaveLength(2));
+      held['classes/_Installation'].splice(0).forEach(answer => answer());
+      await waitFor(() => getByText(`${localeSizes.fr} devices`));
+      answerFirst();
+      await waitForAnswers();
+
+      expect(getByText(`${localeSizes.de} device`)).toBeDefined();
+      expect(getByText(`${localeSizes.fr} devices`)).toBeDefined();
     });
 
     it('shows no number of devices for the locale of a message if no audience is selected', async () => {
