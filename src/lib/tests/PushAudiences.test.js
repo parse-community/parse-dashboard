@@ -84,9 +84,19 @@ async function request(method, path, data) {
     await new Promise(resolve => setTimeout(resolve));
     // The SDK asks for the schemas with a slash at the end
     const route = path.split('?')[0].replace(/\/$/, '');
-    const result = answer(method, route, data);
+    // The answer, or the error of the server, is given when the answer is released
+    let result;
+    let error;
+    try {
+      result = answer(method, route, data);
+    } catch (e) {
+      error = e;
+    }
     if (held[route]) {
       await new Promise(resolve => held[route].push(resolve));
+    }
+    if (error) {
+      throw error;
     }
     return result;
   } finally {
@@ -928,6 +938,26 @@ describe('Send a push', () => {
       await waitFor(() => expect(counts.some(where => where.$and)).toBe(true));
       await waitForAnswers();
       expect(document.body.textContent).not.toMatch(/\d+ devices?/);
+    });
+
+    it('shows the number of devices for a locale if an earlier count of it fails last', async () => {
+      await openForm('push/new?audienceId=everyone');
+      toggleLocalization();
+      hold('classes/_Installation');
+      isCountRejected = true;
+      await click('Add a Localization');
+      await waitFor(() => expect(held['classes/_Installation']).toHaveLength(1));
+      const [answerFirst] = held['classes/_Installation'].splice(0);
+      isCountRejected = false;
+      await click('Add a Localization');
+      await waitFor(() => expect(held['classes/_Installation']).toHaveLength(2));
+      held['classes/_Installation'].splice(0).forEach(answer => answer());
+      await waitFor(() => getByText(`${localeSizes.fr} devices`));
+
+      answerFirst();
+      await waitForAnswers();
+
+      expect(getByText(`${localeSizes.de} device`)).toBeDefined();
     });
 
     it('shows the number of devices of a selected audience for the locale of a message', async () => {

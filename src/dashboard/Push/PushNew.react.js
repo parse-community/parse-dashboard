@@ -147,6 +147,9 @@ class PushNew extends DashboardView {
   constructor() {
     super();
     this.xhrs = [];
+    // The latest request for the number of devices of a locale, by audience query and locale
+    this.localeCountRequest = 0;
+    this.localeCountRequests = {};
     this.section = 'Push';
     this.subsection = 'Send New Push';
     this.state = {
@@ -232,13 +235,18 @@ class PushNew extends DashboardView {
     if (!where || localizedMessages.length === 0) {
       return;
     }
+    // The counts are kept by audience, so that only those of the audience of the form are shown
+    const key = JSON.stringify(where);
     const locales = localizedMessages.map(({ locale }) => locale);
+    const request = ++this.localeCountRequest;
+    locales.forEach(locale => (this.localeCountRequests[JSON.stringify([key, locale])] = request));
     const { xhr, promise } = this.context.fetchPushLocaleDeviceCount(where, locales);
     promise.then(counts => {
-      // The counts are kept by audience, so that only those of the audience of the form are shown
-      const key = JSON.stringify(where);
-      // A locale whose devices can't be counted shows no number
-      const localeCounts = Object.fromEntries(locales.map(locale => [locale, counts[locale]]));
+      // Only the latest request for a locale is shown, and no number if its devices can't be counted
+      const latest = locales.filter(
+        locale => this.localeCountRequests[JSON.stringify([key, locale])] === request
+      );
+      const localeCounts = Object.fromEntries(latest.map(locale => [locale, counts[locale]]));
       this.setState(({ localeDeviceCounts }) => ({
         localeDeviceCounts: {
           ...localeDeviceCounts,
