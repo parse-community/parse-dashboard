@@ -996,6 +996,20 @@ describe('Send a push', () => {
       expect(document.querySelector('.localedeviceCount').textContent).toBe(`${localeSizes.de} device`);
     });
 
+    it('shows no number of devices for the locale of a message if they can not be counted again', async () => {
+      audiences = [{ name: 'Germans', query: { localeIdentifier: 'de-DE' } }];
+      await addLocalizedMessage('Hallo');
+      await waitFor(() => getByText(`${localeSizes.de} device`));
+      selectRow('Germans');
+      await waitFor(() => getByText(`${audienceLocaleSizes.de} devices`));
+
+      isCountRejected = true;
+      selectRow('Everyone');
+      await waitForAnswers();
+
+      expect(document.querySelector('.localedeviceCount')).toBeNull();
+    });
+
     it('shows the number of devices of the audience that the form is reset to', async () => {
       audiences = [{ name: 'Germans', query: { localeIdentifier: 'de-DE' } }];
       await openForm('push/new?audienceId=everyone');

@@ -232,15 +232,18 @@ class PushNew extends DashboardView {
     if (!where || localizedMessages.length === 0) {
       return;
     }
-    const { xhr, promise } = this.context.fetchPushLocaleDeviceCount(
-      where,
-      localizedMessages.map(({ locale }) => locale)
-    );
+    const locales = localizedMessages.map(({ locale }) => locale);
+    const { xhr, promise } = this.context.fetchPushLocaleDeviceCount(where, locales);
     promise.then(counts => {
       // The counts are kept by audience, so that only those of the audience of the form are shown
       const key = JSON.stringify(where);
+      // A locale whose devices can't be counted shows no number
+      const localeCounts = Object.fromEntries(locales.map(locale => [locale, counts[locale]]));
       this.setState(({ localeDeviceCounts }) => ({
-        localeDeviceCounts: { ...localeDeviceCounts, [key]: { ...localeDeviceCounts[key], ...counts } },
+        localeDeviceCounts: {
+          ...localeDeviceCounts,
+          [key]: { ...localeDeviceCounts[key], ...localeCounts },
+        },
       }));
     });
     this.xhrs.push(xhr);
