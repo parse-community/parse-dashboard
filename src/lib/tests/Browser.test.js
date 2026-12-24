@@ -1342,32 +1342,30 @@ describe('Data browser', () => {
       expect(await getText(files[0])).toBe('[]');
     });
 
-    // Exports 150 rows, of which the first and the 101st have the given size, and returns the number of lines of each file
-    async function exportLargeRows(size) {
+    // Exports 150 rows, of which those with the given IDs have the given sizes and the others no size, and returns the number of lines of each file
+    async function exportRowsOfSizes(sizes) {
       rows = createRows(150);
       showBrowser();
       await waitFor(() => getByText('150 objects • Public Read and Write enabled'));
       await exportAllRows(() => {
-        const { encode } = TextEncoder.prototype;
-        jest.spyOn(TextEncoder.prototype, 'encode').mockImplementation(function (text) {
-          return /^id(000|100),/.test(text) ? { length: size } : encode.call(this, text);
-        });
+        jest.spyOn(TextEncoder.prototype, 'encode').mockImplementation(text => ({ length: sizes[text.split(',')[0]] ?? 0 }));
       });
       await waitFor(() => expect(files).not.toHaveLength(0));
       await waitFor(() => expect(document.body.textContent).not.toContain('Exporting'));
       return Promise.all(files.map(async file => (await getLines(file)).length));
     }
 
-    it('starts a new file before the rows of a file exceed 1 GB', async () => {
-      expect(await exportLargeRows(2 ** 29)).toEqual([101, 51]);
+    // The rows are separated by 149 line breaks
+    it('writes the rows into one file of exactly 1 GB', async () => {
+      expect(await exportRowsOfSizes({ id000: 2 ** 29, id100: 2 ** 29 - 149 })).toEqual([151]);
     });
 
-    it('writes the rows into one file if they do not exceed 1 GB', async () => {
-      expect(await exportLargeRows(2 ** 29 - 2 ** 20)).toEqual([151]);
+    it('starts a new file before the rows of a file exceed 1 GB', async () => {
+      expect(await exportRowsOfSizes({ id000: 2 ** 29, id100: 2 ** 29 - 148 })).toEqual([150, 2]);
     });
 
     it('writes a row that exceeds 1 GB into its own file', async () => {
-      expect(await exportLargeRows(2 ** 31)).toEqual([2, 100, 2, 50]);
+      expect(await exportRowsOfSizes({ id000: 2 ** 31, id100: 2 ** 31 })).toEqual([2, 100, 2, 50]);
     });
 
     it('shows the error if the rows can not be loaded, and ends the export', async () => {
@@ -1377,9 +1375,12 @@ describe('Data browser', () => {
       await exportAllRows();
 
       await waitFor(() => getByText('The export failed.'));
-      expect(document.body.textContent).not.toContain('Exporting');
       expect(files).toEqual([]);
-    });
+      // The note of the export doesn't come back after the error is hidden
+      await new Promise(resolve => setTimeout(resolve, 3600));
+      expect(document.body.textContent).not.toContain('The export failed.');
+      expect(document.body.textContent).not.toContain('Exporting');
+    }, 10000);
   });
 
   describe('the history of the browser', () => {

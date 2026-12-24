@@ -2726,14 +2726,15 @@ class Browser extends DashboardView {
           objects => {
             for (const object of objects) {
               const text = formatObject(object);
-              const size = encoder.encode(text).length + separator.length;
-              if (texts.length > 0 && fileSize + size > maxFileSize) {
+              const size = encoder.encode(text).length;
+              if (texts.length > 0 && fileSize + separator.length + size > maxFileSize) {
                 writeFile(texts);
                 texts = [];
                 fileSize = emptyFileSize;
               }
+              // A separator is written only between objects
+              fileSize += (texts.length > 0 ? separator.length : 0) + size;
               texts.push(text);
-              fileSize += size;
             }
             exportedCount += objects.length;
             this.setState({ exportingCount: exportedCount });
