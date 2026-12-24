@@ -981,6 +981,42 @@ describe('Send a push', () => {
       expect(getByText(`${localeSizes.de} device`)).toBeDefined();
     });
 
+    it('shows the number of devices of the audience of the form after the form is reset', async () => {
+      audiences = [{ name: 'Germans', query: { localeIdentifier: 'de-DE' } }];
+      await addLocalizedMessage('Hallo');
+      await waitFor(() => getByText(`${localeSizes.de} device`));
+      selectRow('Germans');
+      await waitFor(() => getByText(`${audienceLocaleSizes.de} devices`));
+
+      await click('Cancel');
+      await waitFor(() => expect(isSelected('Everyone')).toBe(true));
+      toggleLocalization();
+      await waitForAnswers();
+
+      expect(document.querySelector('.localedeviceCount').textContent).toBe(`${localeSizes.de} device`);
+    });
+
+    it('shows the number of devices of the audience of the form if another audience is chosen while a push is sent', async () => {
+      audiences = [{ name: 'Germans', query: { localeIdentifier: 'de-DE' } }];
+      await addLocalizedMessage('Hallo');
+      await waitFor(() => getByText(`${localeSizes.de} device`));
+      enterMessage('Hello');
+      hold('push');
+      await click('Send push');
+      await waitFor(() => expect(held.push).toHaveLength(1));
+
+      selectRow('Germans');
+      const germansQuery = { $and: [{ localeIdentifier: 'de-DE' }, { localeIdentifier: { $regex: '^\\Qde\\E' } }] };
+      await waitFor(() => expect(counts).toContainEqual(germansQuery));
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      expect(isSelected('Germans')).toBe(false);
+      expect(document.querySelector('.localedeviceCount').textContent).toBe(`${localeSizes.de} device`);
+      const answers = held.push;
+      delete held.push;
+      answers.forEach(answer => answer());
+    });
+
     it('shows no number of devices of an audience that was selected before', async () => {
       audiences = [{ name: 'Germans', query: { localeIdentifier: 'de-DE' } }];
       await openForm('push/new?audienceId=everyone');

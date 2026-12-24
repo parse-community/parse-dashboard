@@ -147,8 +147,6 @@ class PushNew extends DashboardView {
   constructor() {
     super();
     this.xhrs = [];
-    // The number of times that the audience was changed, for the device counts of an audience
-    this.audienceChanges = 0;
     this.section = 'Push';
     this.subsection = 'Send New Push';
     this.state = {
@@ -163,7 +161,8 @@ class PushNew extends DashboardView {
       localizedMessages: [],
       locales: [],
       availableLocales: [],
-      localeDeviceCountMap: {},
+      // The number of devices by locale, by the query of an audience
+      localeDeviceCounts: {},
       loadingLocale: true,
     };
   }
@@ -181,9 +180,7 @@ class PushNew extends DashboardView {
       () => {
         this.setState({ pushAudiencesFetched: true }, () => {
           // The devices of the audience in the URL can be counted once its query is loaded
-          if (this.audienceChanges === 0 && this.state.initialAudienceId) {
-            this.fetchLocaleDeviceCounts(this.state.initialAudienceId, this.state.localizedMessages);
-          }
+          this.fetchLocaleDeviceCounts(this.state.initialAudienceId, this.state.localizedMessages);
         });
       },
       error => {
@@ -231,22 +228,19 @@ class PushNew extends DashboardView {
 
   // Counts the devices of the audience for the locales of the localized messages
   fetchLocaleDeviceCounts(audienceId, localizedMessages) {
-    if (localizedMessages.length === 0) {
+    const where = this.getAudienceQuery(audienceId);
+    if (!where || localizedMessages.length === 0) {
       return;
     }
-    const { audienceChanges } = this;
     const { xhr, promise } = this.context.fetchPushLocaleDeviceCount(
-      this.getAudienceQuery(audienceId),
+      where,
       localizedMessages.map(({ locale }) => locale)
     );
     promise.then(counts => {
-      // The counts of an audience that is no longer selected aren't shown
-      if (audienceChanges !== this.audienceChanges) {
-        return;
-      }
-      // A count that arrives later doesn't remove the counts of other locales
-      this.setState(({ localeDeviceCountMap }) => ({
-        localeDeviceCountMap: { ...localeDeviceCountMap, ...counts },
+      // The counts are kept by audience, so that only those of the audience of the form are shown
+      const key = JSON.stringify(where);
+      this.setState(({ localeDeviceCounts }) => ({
+        localeDeviceCounts: { ...localeDeviceCounts, [key]: { ...localeDeviceCounts[key], ...counts } },
       }));
     });
     this.xhrs.push(xhr);
@@ -730,7 +724,11 @@ class PushNew extends DashboardView {
                       });
                       setField(`translation[${currentLocaleOption}]`, null);
                     }}
-                    deviceCount={this.state.localeDeviceCountMap[message.locale]}
+                    deviceCount={
+                      this.state.localeDeviceCounts[
+                        JSON.stringify(this.getAudienceQuery(fields.audience_id))
+                      ]?.[message.locale]
+                    }
                     onChangeValue={(id, locale, value) => {
                       const localizedMessages = this.state.localizedMessages;
                       localizedMessages[id] = {
@@ -816,11 +814,10 @@ class PushNew extends DashboardView {
           current={fields.audience_id}
           onChange={(audienceId, query) => {
             setField('audience_id', audienceId);
-            // The devices of the localized messages are counted again for the audience
-            this.audienceChanges++;
             const newSegmentQuery =
               audienceId === PushConstants.NEW_SEGMENT_ID ? query : this.state.newSegmentQuery;
-            this.setState({ newSegmentQuery, localeDeviceCountMap: {} }, () => {
+            // The devices of the localized messages are counted for the audience
+            this.setState({ newSegmentQuery }, () => {
               this.fetchLocaleDeviceCounts(audienceId, this.state.localizedMessages);
             });
           }}
