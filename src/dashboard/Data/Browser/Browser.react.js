@@ -2709,33 +2709,40 @@ class Browser extends DashboardView {
       document.body.removeChild(element);
     };
 
-    if (!rows['*']) {
-      const objects = await query.find({ useMasterKey: true });
-      processObjects(objects);
-      this.setState({ exporting: false, exportingCount: objects.length });
-    } else {
-      let batch = [];
-      query.eachBatch(
-        obj => {
-          batch.push(...obj);
-          if (batch.length % 10 === 0) {
-            this.setState({ exportingCount: batch.length });
-          }
-          const one_gigabyte = Math.pow(2, 30);
-          const size = new TextEncoder().encode(JSON.stringify(batch)).length / one_gigabyte;
-          if (size.length > 1) {
-            processObjects(batch);
-            batch = [];
-          }
-          if (obj.length !== 100) {
-            processObjects(batch);
-            batch = [];
-            this.setState({ exporting: false, exportingCount: 0 });
-          }
-        },
-        { useMasterKey: true }
-      );
+    try {
+      if (!rows['*']) {
+        processObjects(await query.find({ useMasterKey: true }));
+      } else {
+        // Large exports are split into files of up to 1 GB
+        const maxFileSize = Math.pow(2, 30);
+        let batch = [];
+        let batchSize = 0;
+        let exportedCount = 0;
+        let fileCount = 0;
+        await query.eachBatch(
+          objects => {
+            batch.push(...objects);
+            batchSize += new TextEncoder().encode(JSON.stringify(objects)).length;
+            exportedCount += objects.length;
+            this.setState({ exportingCount: exportedCount });
+            if (batchSize >= maxFileSize) {
+              processObjects(batch);
+              fileCount++;
+              batch = [];
+              batchSize = 0;
+            }
+          },
+          { useMasterKey: true }
+        );
+        // The last objects, or only the column names if there are none
+        if (batch.length > 0 || fileCount === 0) {
+          processObjects(batch);
+        }
+      }
+    } catch (error) {
+      this.showNote(error.message, true);
     }
+    this.setState({ exporting: false, exportingCount: 0 });
   }
 
   getClassRelationColumns(className) {

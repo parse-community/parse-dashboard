@@ -78,8 +78,11 @@ function handleError(event) {
   errors.push(event.error.message);
 }
 
+// The error of the server for the batches in which objects are exported
+let exportError;
+
 // The rows of the class Item that match an ID, a relation and conditions like `{ count: { $gt: 1 } }` at any level of
-// the query
+// the query, also the rows after an ID by which objects are exported in batches
 function getMatchingRows(where) {
   const json = JSON.stringify(where);
   const limit = json.match(/"count":\{"\$gt":(\d+)\}/)?.[1];
@@ -88,6 +91,7 @@ function getMatchingRows(where) {
   return rows.filter(
     ({ objectId, count }) =>
       (typeof where.objectId !== 'string' || objectId === where.objectId) &&
+      (typeof where.objectId?.$gt !== 'string' || objectId > where.objectId.$gt) &&
       (!limit || count > Number(limit)) &&
       (!maximum || count < Number(maximum)) &&
       (!owner || relations[`${owner}.${key}`].includes(objectId))
@@ -147,10 +151,15 @@ async function request(method, path, data) {
     return schemas[className];
   }
   if (path === 'classes/Item') {
+    if (exportError && data.order === 'objectId') {
+      throw exportError;
+    }
     const results = getMatchingRows(data.where);
+    // The batches of an export are limited like on Parse Server
+    const end = data.order === 'objectId' ? (data.skip ?? 0) + data.limit : undefined;
     return data.count
       ? { results: [], count: results.length }
-      : { results: results.slice(data.skip ?? 0) };
+      : { results: results.slice(data.skip ?? 0, end) };
   }
   if (path === 'classes/Other') {
     if (isRejected && !data.count) {
@@ -243,6 +252,7 @@ beforeEach(() => {
   heldResponses = null;
   heldCounts = null;
   countError = null;
+  exportError = null;
   errors = [];
   schemaError = null;
   observers = [];
@@ -1224,6 +1234,99 @@ describe('Data browser', () => {
       await new Promise(resolve => setTimeout(resolve, 50));
 
       expect(getUrl()).toBe('/apps/App/browser');
+    });
+  });
+
+  describe('the export of all rows', () => {
+    // The texts of the files that were exported
+    let files;
+
+    beforeEach(() => {
+      files = [];
+      window.URL.createObjectURL = jest.fn(file => {
+        files.push(file);
+        return 'blob:export';
+      });
+      // jsdom does not implement navigation, which a click on the link of a file starts
+      jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    });
+
+    const getLines = file =>
+      new Promise(resolve => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result.trim().split('\n'));
+        reader.readAsText(file);
+      });
+
+    async function exportAllRows(beforeExport) {
+      await click('Data');
+      await click('Export all rows');
+      enterText(await waitFor(() => getDialogField('input[placeholder="export all"]')), 'export all');
+      beforeExport?.();
+      await click('Export');
+    }
+
+    it.each([
+      ['a multiple of 100', 100],
+      ['not a multiple of 100', 150],
+    ])('writes a file with all rows if their number is %s', async (_, count) => {
+      rows = Array.from({ length: count }, (_, i) => ({ objectId: `id${String(i).padStart(3, '0')}`, name: `name ${i}`, count: i }));
+      showBrowser();
+      await waitFor(() => getByText(`${count} objects • Public Read and Write enabled`));
+
+      await exportAllRows();
+
+      await waitFor(() => expect(files).toHaveLength(1));
+      expect(await getLines(files[0])).toHaveLength(count + 1);
+      await waitFor(() => expect(document.body.textContent).not.toContain('Exporting'));
+    });
+
+    it('writes a file with the column names if there are no rows', async () => {
+      rows = [];
+      showBrowser();
+      await waitFor(() => getByText('0 objects • Public Read and Write enabled'));
+
+      await exportAllRows();
+
+      await waitFor(() => expect(files).toHaveLength(1));
+      expect(await getLines(files[0])).toEqual(['objectId,name,count']);
+      await waitFor(() => expect(document.body.textContent).not.toContain('Exporting'));
+    });
+
+    // Exports 150 rows, of which the batches that contain the row with the given ID are 1 GB large
+    async function exportLargeRows(largeId) {
+      rows = Array.from({ length: 150 }, (_, i) => ({ objectId: `id${String(i).padStart(3, '0')}`, name: `name ${i}`, count: i }));
+      showBrowser();
+      await waitFor(() => getByText('150 objects • Public Read and Write enabled'));
+      await exportAllRows(() => {
+        const { encode } = TextEncoder.prototype;
+        jest.spyOn(TextEncoder.prototype, 'encode').mockImplementation(function (text) {
+          return typeof text === 'string' && text.includes(`"${largeId}"`) ? { length: 2 ** 30 } : encode.call(this, text);
+        });
+      });
+      await waitFor(() => expect(files).not.toHaveLength(0));
+      await waitFor(() => expect(document.body.textContent).not.toContain('Exporting'));
+      // The number of lines of each file
+      return Promise.all(files.map(async file => (await getLines(file)).length));
+    }
+
+    it('splits the rows into files of up to 1 GB', async () => {
+      expect(await exportLargeRows('id000')).toEqual([101, 51]);
+    });
+
+    it('writes no file without rows after the last rows reach 1 GB', async () => {
+      expect(await exportLargeRows('id149')).toEqual([151]);
+    });
+
+    it('shows the error if the rows can not be loaded, and ends the export', async () => {
+      await renderBrowser();
+      exportError = new Parse.Error(Parse.Error.INTERNAL_SERVER_ERROR, 'The export failed.');
+
+      await exportAllRows();
+
+      await waitFor(() => getByText('The export failed.'));
+      expect(document.body.textContent).not.toContain('Exporting');
+      expect(files).toEqual([]);
     });
   });
 
