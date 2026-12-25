@@ -1,3 +1,10 @@
+## [10.0.1-alpha.38](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.37...10.0.1-alpha.38) (2026-12-25)
+
+
+### Bug Fixes
+
+* Push form accepts a JSON message that is not an object ([#3611](https://github.com/parse-community/parse-dashboard/issues/3611)) ([57ad3e6](https://github.com/parse-community/parse-dashboard/commit/57ad3e6df87b20f94c8a209fc8a6ed7560c10640))
+
 ## [10.0.1-alpha.37](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.36...10.0.1-alpha.37) (2026-12-25)
 
 
