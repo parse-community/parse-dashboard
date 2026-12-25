@@ -29,6 +29,12 @@ jest.mock('react-dnd', () => ({
 jest.mock('react-dnd-html5-backend', () => ({ HTML5Backend: {} }));
 // The test setup only reads class names that come right before a `{`, which these don't
 jest.mock('../../components/ScrollHint/ScrollHint.scss', () => ({ scrollHint: 'scrollHint', active: 'active' }));
+// jsdom does not implement innerText, with which the text of a clicked suggestion is read
+Object.defineProperty(window.HTMLElement.prototype, 'innerText', {
+  get() {
+    return this.textContent;
+  },
+});
 
 const copy = require('copy-to-clipboard');
 const Browser = require('../../dashboard/Data/Browser/Browser.react').default;
@@ -428,6 +434,52 @@ describe('Data browser', () => {
         suggestions
       );
     });
+
+    // Opens the dialog and clicks a suggestion of its field to add a row, and returns that field
+    async function clickSuggestion(dialog, text) {
+      await click('Security');
+      await click(dialog);
+      const input = await waitFor(() => getByText(`Edit ${dialog}`) && document.querySelector('input[role="combobox"]'));
+      input.focus();
+      const suggestion = await waitFor(() => {
+        const item = [...document.querySelectorAll('.suggestions li')].find(({ textContent }) => textContent === text);
+        if (!item) {
+          throw new Error(`No suggestion ${text}`);
+        }
+        return item;
+      });
+      dispatchMouseEvent(suggestion, 'mousedown');
+      dispatchMouseEvent(suggestion, 'click');
+      return input;
+    }
+
+    it.each([
+      ['Class Level Permissions', 'author', 'Save CLP', permissions => permissions.get.pointerFields, ['author']],
+      ['Protected Fields', 'userField:author', 'Save', permissions => permissions.protectedFields['userField:author'], []],
+    ])('adds a row for the suggestion that is clicked in the dialog %s', async (dialog, suggestion, save, getSaved, saved) => {
+      await renderBrowser();
+
+      const input = await clickSuggestion(dialog, suggestion);
+
+      await waitFor(() => getByText('Only users pointed to by this field'));
+      expect(input.value).toBe('');
+      await click(save);
+      await waitFor(() => expect(getSaved(schemas.Item.classLevelPermissions)).toEqual(saved));
+    });
+
+    it.each(['Class Level Permissions', 'Protected Fields'])(
+      'only completes the text for the suggested prefix that is clicked in the dialog %s',
+      async dialog => {
+        await renderBrowser();
+
+        const input = await clickSuggestion(dialog, 'role:');
+
+        await waitFor(() => expect(input.value).toBe('role:'));
+        // A role without a name is not looked up
+        const { calls } = Parse.CoreManager.getRESTController().request.mock;
+        expect(calls.filter(([, path]) => path === 'classes/_Role')).toEqual([]);
+      }
+    );
 
     it('shows the error if the fields can not be saved, and keeps the saved fields', async () => {
       await renderBrowser();

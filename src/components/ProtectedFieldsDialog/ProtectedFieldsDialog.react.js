@@ -477,6 +477,12 @@ export default class ProtectedFieldsDialog extends React.Component {
                     }}
                     onChange={e => this.onUserInput(e)}
                     onSubmit={this.checkEntry.bind(this)}
+                    onClick={suggestion => {
+                      // A prefix like "role:" is completed by typing
+                      if (!suggestion.endsWith(':')) {
+                        this.checkEntry(suggestion);
+                      }
+                    }}
                     placeholder={placeholderText}
                     buildSuggestions={input => this.suggestInput(input)}
                     buildLabel={input => this.buildLabel(input)}

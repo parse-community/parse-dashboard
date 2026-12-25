@@ -1261,6 +1261,12 @@ export default class PermissionsDialog extends React.Component {
                       this.setState({ newEntry: input, entryError: undefined });
                     }}
                     onSubmit={this.checkEntry.bind(this)}
+                    onClick={suggestion => {
+                      // A prefix like "role:" is completed by typing
+                      if (!suggestion.endsWith(':')) {
+                        this.checkEntry(suggestion);
+                      }
+                    }}
                     placeholder={placeholderText}
                     buildSuggestions={input => this.suggestInput(input)}
                     buildLabel={input => this.buildLabel(input)}
