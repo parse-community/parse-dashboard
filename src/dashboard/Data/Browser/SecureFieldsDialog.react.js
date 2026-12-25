@@ -128,19 +128,23 @@ export default class SecureFieldsDialog extends React.Component {
           advanced={true}
           confirmText="Save"
           details={
-            <a target="_blank" href="http://docs.parseplatform.org/ios/guide/#security" rel="noreferrer">
-              Learn more about CLPs and app security
+            <a
+              target="_blank"
+              href="https://docs.parseplatform.org/defined-schema/guide/#clp-protected-fields-parameter"
+              rel="noreferrer"
+            >
+              Learn more about protected fields
             </a>
           }
           validateEntry={entry =>
             validateEntry(this.props.userPointers, entry, parseServerSupportsPointerPermissions)
           }
           onCancel={this.handleClose}
-          onConfirm={protectedFields => {
-            const newPerms = this.props.perms;
-            newPerms.protectedFields = protectedFields;
-            this.props.onChangeCLP(newPerms).then(this.handleClose);
-          }}
+          onConfirm={protectedFields =>
+            this.props
+              .onChangeCLP({ ...this.props.perms, protectedFields })
+              .then(this.handleClose, error => this.props.showNote(error.message, true))
+          }
         />
       );
     }

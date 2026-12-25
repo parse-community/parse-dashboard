@@ -70,7 +70,7 @@ export default class PushAudiencesData extends React.Component {
   }
 
   componentWillReceiveProps(props) {
-    if (props.loaded) {
+    if (props.loaded || props.loadError) {
       this.setState({ loading: false });
     }
   }
@@ -79,13 +79,6 @@ export default class PushAudiencesData extends React.Component {
     this.props.pushAudiencesStore.dispatch(PushAudiencesStore.ActionTypes.ABORT_FETCH, {
       xhrKey: XHR_KEY,
     });
-  }
-
-  shouldComponentUpdate(nextProps, nextState) {
-    if (!nextState.newlyCreatedSegment && this.state.newlyCreatedSegment) {
-      return false;
-    }
-    return true;
   }
 
   handleShowMoreClick() {
@@ -122,68 +115,42 @@ export default class PushAudiencesData extends React.Component {
       createProgress: true,
       createErrorMessage: '',
     });
-    let query = {};
-    const parseQuery = await queryFromFilters('_Installation', formattedFilters);
-
-    if (parseQuery && parseQuery.toJSON()) {
-      query = parseQuery.toJSON().where || {};
-    }
-
-    query.deviceType = { $in: platforms };
-
-    // Horrible code here is due to old rails code that sent pushes through it's own endpoint, while Parse Server sends through Parse.Push.
-    // Ideally, we would pass a Parse.Query around everywhere.
-    parseQuery.containedIn('deviceType', platforms);
-    if (!saveForFuture) {
-      this.props.onChange(
-        PushConstants.NEW_SEGMENT_ID,
-        parseQuery,
-        1 /* TODO: get the read device count */
-      );
-    }
-
-    if (saveForFuture) {
-      this.props.pushAudiencesStore
-        .dispatch(PushAudiencesStore.ActionTypes.CREATE, {
-          query: JSON.stringify(query),
-          name,
-        })
-        .then(
-          () => {
-            const stateSettings = {};
-            stateSettings[modalState] = false;
-            stateSettings.newlyCreatedSegment = true;
-            stateSettings.createProgress = false;
-            this.setState(stateSettings);
-          },
-          e => {
-            this.setState({
-              createErrorMessage: e.message,
-              createProgress: false,
-            });
-          }
+    try {
+      const parseQuery = await queryFromFilters('_Installation', formattedFilters);
+      const query = { ...parseQuery.toJSON().where, deviceType: { $in: platforms } };
+      if (saveForFuture) {
+        const store = await this.props.pushAudiencesStore.dispatch(
+          PushAudiencesStore.ActionTypes.CREATE,
+          { query: JSON.stringify(query), name }
         );
-    } else {
-      //saveAudience one time use audience
-      const stateSettings = {
-        newSegment: {
-          createdAt: new Date(),
-          name: 'New Segment',
-          count: 0,
-          objectId: PushConstants.NEW_SEGMENT_ID,
-          query,
-          filters,
-        },
-      };
-      stateSettings[modalState] = false;
-      stateSettings.createProgress = false;
-      this.setState(stateSettings);
-      this.newlyCreatedTempSegment = true;
+        // The store adds the new audience as the first one
+        const audience = store.get('audiences').first();
+        this.props.onChange(audience.objectId, audience.query);
+      } else {
+        //saveAudience one time use audience
+        this.setState({
+          newSegment: {
+            createdAt: new Date(),
+            name: 'New Segment',
+            count: 0,
+            objectId: PushConstants.NEW_SEGMENT_ID,
+            query,
+            filters,
+          },
+        });
+        this.props.onChange(PushConstants.NEW_SEGMENT_ID, query);
+      }
+      this.setState({ [modalState]: false, createProgress: false });
+    } catch (e) {
+      this.setState({
+        createErrorMessage: e.message,
+        createProgress: false,
+      });
     }
   }
 
   render() {
-    const { pushAudiencesStore, current, ...otherProps } = this.props;
+    const { pushAudiencesStore, current, loadError, ...otherProps } = this.props;
 
     const pushAudienceData = pushAudiencesStore.data;
     let audiences = null;
@@ -194,7 +161,9 @@ export default class PushAudiencesData extends React.Component {
       showMore = pushAudienceData.get('showMore') || false;
     }
 
-    const showMoreContent = showMore ? (
+    const showMoreContent = loadError ? (
+      <div className={styles.showMoreWrap}>{`The audiences can't be loaded: ${loadError}`}</div>
+    ) : showMore ? (
       <div className={styles.showMoreWrap}>
         <Button
           value={this.state.loading ? 'Fetching all audiences' : 'Show all audiences'}
@@ -252,19 +221,6 @@ export default class PushAudiencesData extends React.Component {
       </div>
     );
 
-    let _current;
-
-    //TODO: should idealy be moved outside render()
-    if (this.newlyCreatedTempSegment) {
-      _current = PushConstants.NEW_SEGMENT_ID;
-      this.newlyCreatedTempSegment = false;
-    } else if (this.state.newlyCreatedSegment) {
-      _current = audiences.get(0).objectId;
-      this.setState({ newlyCreatedSegment: false });
-    } else {
-      _current = current;
-    }
-
     return (
       <div className={styles.pushAudienceData}>
         <LoaderContainer
@@ -277,7 +233,7 @@ export default class PushAudiencesData extends React.Component {
             newSegment={this.state.newSegment}
             audiences={audiences}
             onEditAudience={this.handleEditAudienceClick.bind(this)}
-            current={_current}
+            current={current}
             {...otherProps}
           >
             {showMoreContent}

@@ -7,6 +7,7 @@
  */
 .scrollHint.active::before{
     content: '╲╱';
+    pointer-events: none;
     color: rgb(116, 214, 249);
     position: absolute;
     opacity: 0.8;

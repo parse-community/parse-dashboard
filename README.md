@@ -1386,6 +1386,8 @@ Prefetching is particularly useful when navigating through lists of objects. To 
 
 When `prefetchObjects` is enabled, media content (images, videos, and audio) in the info panel can also be prefetched to improve loading performance. By default, all media types are prefetched, but you can selectively disable prefetching for specific media types using the `prefetchImage`, `prefetchVideo`, and `prefetchAudio` options.
 
+Images are prefetched in all modern browsers. Videos and audio are prefetched with `<link rel="prefetch">`, which Safari does not support, so `prefetchVideo` and `prefetchAudio` have no effect in Safari.
+
 ### Scripts
 
 You can specify scripts to execute Cloud Functions with the `scripts` option:

@@ -16,7 +16,7 @@ export default class FlowView extends React.Component {
     super();
 
     this.state = {
-      changes: props.initialChanges || {},
+      changes: { ...props.initialChanges },
       saveState: SaveButton.States.WAITING,
       saveError: '',
     };
@@ -67,7 +67,7 @@ export default class FlowView extends React.Component {
       this.setState({
         saveState: SaveButton.States.WAITING,
         saveError: '',
-        changes: this.props.initialChanges || {},
+        changes: { ...this.props.initialChanges },
       });
     }
   }
@@ -76,6 +76,7 @@ export default class FlowView extends React.Component {
     const {
       inProgressText,
       submitText,
+      succeededText,
       showFooter = () => true,
       footerContents,
       defaultFooterMessage,
@@ -95,7 +96,8 @@ export default class FlowView extends React.Component {
     const setField = this.setField.bind(this);
     const resetFields = this.resetFields.bind(this);
     const fields = this.currentFields();
-    const form = renderForm({ fields, changes, setField, resetFields });
+    const isSaving = saveState === SaveButton.States.SAVING;
+    const form = renderForm({ fields, changes, setField, resetFields, isSaving });
 
     const invalidFormMessage = validate({ changes, fields });
     const hasFormValidationError =
@@ -126,6 +128,7 @@ export default class FlowView extends React.Component {
         state={saveState}
         waitingText={submitText}
         savingText={inProgressText}
+        succeededText={succeededText?.({ changes, fields })}
         disabled={!!hasFormValidationError}
         onClick={() => {
           this.setState({ saveState: SaveButton.States.SAVING });
@@ -171,7 +174,7 @@ FlowView.propTypes = {
     'A map of field names to their starting values. For a creation form, this is probably an empty object.'
   ),
   renderForm: PropTypes.func.isRequired.describe(
-    'A function used to render the body of the form. It receives an object with fields (the current form state), changes (an isolated set of changes), setField(name, value) (a method for updating a field), and resetFields().'
+    'A function used to render the body of the form. It receives an object with fields (the current form state), changes (an isolated set of changes), setField(name, value) (a method for updating a field), resetFields(), and isSaving (whether the changes are being saved, during which setField() is ignored).'
   ),
   footerContents: PropTypes.func.isRequired.describe(
     'A function that renders the message in the footer. It receives an object with fields (the current form state) and changes (an isolated set of changes). This will only be called if some changes have been made.'
@@ -181,6 +184,9 @@ FlowView.propTypes = {
   ),
   submitText: PropTypes.string.describe(
     'Text for commit button when filling out form. Default is "Saving\u2026"'
+  ),
+  succeededText: PropTypes.func.describe(
+    'A function that returns the text for commit button when the request succeeded. It receives an object with fields (the current form state) and changes (an isolated set of changes). Default is "Saved!".'
   ),
   onSubmit: PropTypes.func.describe(
     'Function to call when submitting the FlowView. Must return a promise. It receives an object with fields (the current form state) and changes (an isolated set of changes).'

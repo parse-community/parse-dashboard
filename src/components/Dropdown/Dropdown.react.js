@@ -62,6 +62,11 @@ export default class Dropdown extends React.Component {
         highlightedButton.scrollIntoView({ block: 'nearest' });
       }
     }
+
+    // Close the dropdown if it is disabled while it is open
+    if (this.state.open && this.props.disabled) {
+      this.close();
+    }
   }
 
   handleKeyDown(e) {

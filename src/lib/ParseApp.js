@@ -460,20 +460,29 @@ export default class ParseApp {
   }
 
   isLocalizationAvailable() {
-    return !!this.serverInfo.features.push.localization;
+    // The features are empty if the server can't be reached
+    return !!this.serverInfo.features?.push?.localization;
   }
 
   fetchPushLocales() {
     return this.supportedPushLocales;
   }
 
-  fetchPushLocaleDeviceCount(audienceId, where, locales) {
-    let path = '/apps/' + this.slug + '/push_subscriber_translation_count';
-    let urlsSeparator = '?';
-    path += `?where=${encodeURI(JSON.stringify(where || {}))}`;
-    path += `&locales=${encodeURI(JSON.stringify(locales))}`;
-    urlsSeparator = '&';
-    return AJAX.abortableGet(audienceId ? `${path}${urlsSeparator}audienceId=${audienceId}` : path);
+  // The number of devices of an audience by the locales that their locale starts with
+  fetchPushLocaleDeviceCount(where, locales) {
+    const queries = where
+      ? locales.map(locale =>
+        Parse.Query.and(
+          Parse.Query.fromJSON('_Installation', { where }),
+          new Parse.Query('_Installation').startsWith('localeIdentifier', locale)
+        )
+      )
+      : [];
+    const promise = Promise.all(queries.map(query => query.count({ useMasterKey: true }))).then(
+      counts => Object.fromEntries(counts.map((count, i) => [locales[i], count])),
+      () => ({})
+    );
+    return { xhr: { abort: () => queries.forEach(query => query.cancel()) }, promise };
   }
 
   fetchAvailableDevices() {

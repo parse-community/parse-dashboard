@@ -19,6 +19,7 @@ import PushAudiencesIndexRow from './PushAudiencesIndexRow.react';
 import queryFromFilters from 'lib/queryFromFilters';
 import React from 'react';
 import SidebarAction from 'components/Sidebar/SidebarAction';
+import styles from './PushAudiencesIndex.scss';
 import stylesTable from 'dashboard/TableView.scss';
 import subscribeTo from 'lib/subscribeTo';
 import TableHeader from 'components/Table/TableHeader.react';
@@ -45,11 +46,14 @@ class PushAudiencesIndex extends DashboardView {
     this.state = {
       availableDevices: [],
       loading: true,
+      loadError: null,
       audiences: new List(),
       showDeleteAudienceModal: false,
       deletionAudienceId: null,
       deleteionAudienceName: null,
       showCreateAudienceModal: false,
+      createProgress: false,
+      createErrorMessage: '',
     };
   }
 
@@ -61,7 +65,9 @@ class PushAudiencesIndex extends DashboardView {
         min: PushConstants.INITIAL_PAGE_SIZE,
         xhrKey: XHR_KEY,
       })
-      .then(() => {})
+      .catch(error => {
+        this.setState({ loadError: error.message });
+      })
       .finally(() => {
         this.setState({ loading: false });
       });
@@ -201,26 +207,21 @@ class PushAudiencesIndex extends DashboardView {
   }
 
   async createAudience(modalState, { platforms, name, formattedFilters }) {
-    let query = {};
-
-    const parseQuery = await queryFromFilters('_Installation', formattedFilters);
-
-    if (parseQuery && parseQuery.toJSON()) {
-      query = parseQuery.toJSON().where || {};
-    }
-
-    query.deviceType = { $in: platforms };
-    //TODO: handle fail case - need to modify/extend <FormModal> to handle custom footer
-    this.props.pushaudiences
-      .dispatch(PushAudiencesStore.ActionTypes.CREATE, {
+    this.setState({
+      createProgress: true,
+      createErrorMessage: '',
+    });
+    try {
+      const parseQuery = await queryFromFilters('_Installation', formattedFilters);
+      const query = { ...parseQuery.toJSON().where, deviceType: { $in: platforms } };
+      await this.props.pushaudiences.dispatch(PushAudiencesStore.ActionTypes.CREATE, {
         query: JSON.stringify(query),
         name,
-      })
-      .then(() => {
-        this.setState({
-          showCreateAudienceModal: false,
-        });
       });
+      this.setState({ showCreateAudienceModal: false, createProgress: false });
+    } catch (e) {
+      this.setState({ createErrorMessage: e.message, createProgress: false });
+    }
   }
 
   renderContent() {
@@ -232,6 +233,8 @@ class PushAudiencesIndex extends DashboardView {
     const createAudienceModal = this.state.showCreateAudienceModal ? (
       <PushAudienceDialog
         availableDevices={this.state.availableDevices}
+        progress={this.state.createProgress}
+        errorMessage={this.state.createErrorMessage}
         schema={this.schema}
         disableNewSegment={true}
         audienceSize={999999}
@@ -239,6 +242,7 @@ class PushAudiencesIndex extends DashboardView {
         secondaryAction={() => {
           this.setState({
             showCreateAudienceModal: false,
+            createErrorMessage: '',
           });
         }}
       />
@@ -275,12 +279,28 @@ class PushAudiencesIndex extends DashboardView {
       ></FormModal>
     );
 
-    if (typeof data !== 'undefined') {
+    // Audiences that were loaded before or created afterwards are listed with the error
+    if (this.state.loadError && !data?.size) {
+      content = (
+        <div className={stylesTable.empty}>
+          <EmptyState
+            title="The audiences can't be loaded"
+            description={this.state.loadError}
+            icon="users-solid"
+          />
+        </div>
+      );
+    } else if (typeof data !== 'undefined') {
       if (data.size === 0) {
         content = <div className={stylesTable.empty}>{this.renderEmpty()}</div>;
       } else {
         content = (
           <div className={stylesTable.rows}>
+            {this.state.loadError ? (
+              <div className={styles.loadError}>
+                {`The audiences can't be loaded: ${this.state.loadError}`}
+              </div>
+            ) : null}
             <table>
               <tbody>{data.map(row => this.renderRow(row))}</tbody>
             </table>

@@ -2,6 +2,8 @@
 
 .menu {
 	position: absolute;
+	// The same as for dialogs (src/components/Popover/Popover.scss), so that the one that opens last is on top.
+	z-index: 100;
 	font-size: 14px;
 
 	ul {
@@ -43,8 +45,6 @@
 
 	.category {
 		position: absolute;
-		// Keep above the toolbar (src/components/Toolbar/Toolbar.scss).
-		z-index: 6;
 
 		.item {
 			width: 100%;

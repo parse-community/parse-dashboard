@@ -28,13 +28,14 @@ export default class DateTimeEditor extends React.Component {
   }
 
   componentDidMount() {
-    document.body.addEventListener('click', this.checkExternalClick);
+    // Capture the click, to commit before the click selects another cell or reloads the table
+    document.body.addEventListener('click', this.checkExternalClick, true);
     document.body.addEventListener('touchend', this.checkExternalClick);
     this.inputRef.current.addEventListener('keydown', this.handleKey);
   }
 
   componentWillUnmount() {
-    document.body.removeEventListener('click', this.checkExternalClick);
+    document.body.removeEventListener('click', this.checkExternalClick, true);
     document.body.removeEventListener('touchend', this.checkExternalClick);
     this.inputRef.current.removeEventListener('keydown', this.handleKey);
   }
@@ -47,8 +48,7 @@ export default class DateTimeEditor extends React.Component {
 
   handleKey(e) {
     if (e.keyCode === 13) {
-      this.commitDate();
-      this.props.onCommit(this.state.value);
+      this.props.onCommit(this.commitDate());
       e.preventDefault();
     } else if (e.keyCode === 27) {
       // ESC key - cancel editing
@@ -70,9 +70,10 @@ export default class DateTimeEditor extends React.Component {
     this.setState({ text: e.target.value });
   }
 
+  // Applies the entered text, and returns the resulting date
   commitDate() {
     if (this.state.text === this.props.value.toISOString()) {
-      return;
+      return this.state.value;
     }
     const date = new Date(this.state.text);
     if (isNaN(date.getTime())) {
@@ -80,10 +81,12 @@ export default class DateTimeEditor extends React.Component {
         value: this.props.value,
         text: this.props.value.toISOString(),
       });
+      return this.props.value;
     } else {
       if (this.state.text.endsWith('Z') || this.state.text.endsWith('UTC')) {
         // Timezone is explicit; the parsed Date is already correct.
         this.setState({ value: date });
+        return date;
       } else {
         // No timezone indicator; treat input as local time.
         const utc = new Date(
@@ -98,6 +101,7 @@ export default class DateTimeEditor extends React.Component {
           )
         );
         this.setState({ value: utc });
+        return utc;
       }
     }
   }

@@ -1,13 +1,14 @@
 import React from 'react';
 import { List } from 'immutable';
-import Parse from 'parse';
 import * as ColumnPreferences from 'lib/ColumnPreferences';
 import queryFromFilters from 'lib/queryFromFilters';
 import Modal from 'components/Modal/Modal.react';
 import Button from 'components/Button/Button.react';
 import TextInput from 'components/TextInput/TextInput.react';
+import BrowserFooter from 'dashboard/Data/Browser/BrowserFooter.react';
 import DataBrowser from 'dashboard/Data/Browser/DataBrowser.react';
 import stylesBrowser from 'dashboard/Data/Browser/Browser.scss';
+import stylesBrowserFooter from 'dashboard/Data/Browser/BrowserFooter.scss';
 import stylesBrowserFilter from 'components/BrowserFilter/BrowserFilter.scss';
 import stylesToolbar from 'components/Toolbar/Toolbar.scss';
 import stylesColumnsConfiguration from 'components/ColumnsConfiguration/ColumnsConfiguration.scss';
@@ -15,30 +16,30 @@ import stylesDataBrowserHeaderBar from 'components/DataBrowserHeaderBar/DataBrow
 import stylesFooter from 'components/Modal/Modal.scss';
 import { CurrentApp } from 'context/currentApp';
 
-// The initial and max amount of rows fetched by lazy loading
-const SELECTION_INPUT_ID = 'selectionInput';
-
 export default class ObjectPickerDialog extends React.Component {
   static contextType = CurrentApp;
   constructor(props) {
     super(props);
 
+    const { pointerId } = props;
     this.state = {
       data: null,
-      counts: {},
-      filteredCounts: {},
+      count: 0,
+      skip: 0,
+      limit: props.limit,
       filters: new List(),
-      lastMax: -1,
       ordering: '-createdAt',
-      selection: {},
+      selection: pointerId ? { [pointerId]: true } : {},
       // initial relation ids -> currently saved in database
       initialRelationData: [],
-      selectionInput: '',
+      selectionInput: pointerId || '',
       disableDataBrowserKeyControls: false,
     };
 
+    this.idFieldRef = React.createRef();
+    // The IDs that the user selected or deselected
+    this.changedIds = new Set();
     this.disableDataBrowserKeyControls = this.disableDataBrowserKeyControls.bind(this);
-    this.fetchNextPage = this.fetchNextPage.bind(this);
     this.updateFilters = this.updateFilters.bind(this);
     this.refresh = this.refresh.bind(this);
     this.selectRow = this.selectRow.bind(this);
@@ -47,192 +48,115 @@ export default class ObjectPickerDialog extends React.Component {
     this.onConfirm = this.onConfirm.bind(this);
   }
 
-  async componentWillMount() {
-    const { filters } = this.state;
-    const { className, pointerId, relation } = this.props;
-    await this.fetchData(className, filters);
-    if (pointerId) {
-      this.selectRow(pointerId, true);
-    }
-    if (relation) {
-      this.selectRelationRows(relation, filters);
-    }
-    document
-      .getElementById(SELECTION_INPUT_ID)
-      .addEventListener('focus', this.disableDataBrowserKeyControls);
-  }
-
-  componentWillUnmount() {
-    document
-      .getElementById(SELECTION_INPUT_ID)
-      .addEventListener('focus', this.disableDataBrowserKeyControls);
+  componentWillMount() {
+    this.fetchData();
   }
 
   disableDataBrowserKeyControls() {
     this.setState({ disableDataBrowserKeyControls: true });
   }
 
-  async selectRelationRows(relation, filters) {
+  // Changes the state, and loads the objects for it
+  load(changes) {
+    this.setState(changes, () => this.fetchData());
+  }
+
+  async fetchData() {
+    const request = {};
+    this.lastRequest = request;
+    let result, error;
     try {
-      const relationData = await this.fetchParseData(relation, filters);
-      this.setState({ initialRelationData: relationData });
-      relationData.forEach(({ id }) => this.selectRow(id, true));
-    } catch (error) {
-      const msg = typeof error === 'string' ? error : error.message;
-      this.props.showNote(msg, true);
+      const [data, count] = await Promise.all([this.fetchParseData(), this.fetchParseDataCount()]);
+      result = { data, count };
+    } catch (e) {
+      error = e;
     }
-  }
-
-  async fetchData(source, filters = new List()) {
-    try {
-      const data = await this.fetchParseData(source, filters);
-      const filteredCounts = { ...this.state.filteredCounts };
-      if (filters.size > 0) {
-        filteredCounts[source] = await this.fetchParseDataCount(source, filters);
-      } else {
-        delete filteredCounts[source];
+    // Ignore the response if other objects were requested in the meantime
+    if (this.lastRequest !== request) {
+      return;
+    }
+    if (error) {
+      this.setState({ data: [] });
+      this.showError(error);
+      return;
+    }
+    if (this.props.relation) {
+      // Select the objects before they are listed, so that their checkboxes are right from the start
+      await this.selectRelationRows(result.data).catch(e => this.showError(e));
+      if (this.lastRequest !== request) {
+        return;
       }
-      this.setState({
-        data: data,
-        filters,
-        lastMax: this.props.limit,
-        filteredCounts: filteredCounts,
-      });
-    } catch (error) {
-      const msg = typeof error === 'string' ? error : error.message;
-      this.setState({
-        data: [],
-        filters,
-        lastMax: this.props.limit,
-      });
-      this.props.showNote(msg, true);
     }
+    this.setState(result);
   }
 
-  async fetchParseData(source, filters) {
-    const { useMasterKey } = this.props;
-    const query = await queryFromFilters(source, filters);
-    const sortDir = this.state.ordering[0] === '-' ? '-' : '+';
-    const field = this.state.ordering.substr(sortDir === '-' ? 1 : 0);
+  showError(error) {
+    this.props.showNote(typeof error === 'string' ? error : error.message, true);
+  }
 
-    if (sortDir === '-') {
-      query.descending(field);
+  async fetchParseData() {
+    const { className, useMasterKey } = this.props;
+    const { filters, ordering, skip, limit } = this.state;
+    const query = await queryFromFilters(className, filters);
+    if (ordering[0] === '-') {
+      query.descending(ordering.substr(1));
     } else {
-      query.ascending(field);
+      query.ascending(ordering);
     }
-
-    query.limit(this.props.limit);
-
-    const promise = query.find({ useMasterKey });
-
-    const data = await promise;
-    return data;
+    return query.skip(skip).limit(limit).find({ useMasterKey });
   }
 
-  async fetchParseDataCount(source, filters) {
-    const { useMasterKey } = this.props;
-    const query = await queryFromFilters(source, filters);
-    const count = await query.count({ useMasterKey });
-    return count;
+  async fetchParseDataCount() {
+    const { className, useMasterKey } = this.props;
+    const query = await queryFromFilters(className, this.state.filters);
+    return query.count({ useMasterKey });
   }
 
-  async fetchNextPage() {
-    if (!this.state.data) {
-      return null;
+  // Selects the objects that are in the relation. A large relation is not loaded completely, so this
+  // looks up the listed objects.
+  async selectRelationRows(listedObjects) {
+    const { relation, useMasterKey, limit } = this.props;
+    if (this.relationSize === undefined) {
+      const query = relation.query().descending('createdAt').limit(limit);
+      const objects = await query.find({ useMasterKey });
+      this.relationSize = objects.length < limit ? objects.length : Infinity;
+      this.addRelationData(objects);
     }
-    const className = this.props.className;
-    const source = this.state.relation || className;
-    let query = await queryFromFilters(source, this.state.filters);
-    if (this.state.ordering !== '-createdAt') {
-      // Construct complex pagination query
-      const equalityQuery = await queryFromFilters(source, this.state.filters);
-      let field = this.state.ordering;
-      let ascending = true;
-      let comp = this.state.data[this.state.data.length - 1].get(field);
-      if (field === 'objectId' || field === '-objectId') {
-        comp = this.state.data[this.state.data.length - 1].id;
-      }
-      if (field[0] === '-') {
-        field = field.substr(1);
-        query.lessThan(field, comp);
-        ascending = false;
-      } else {
-        query.greaterThan(field, comp);
-      }
-      if (field === 'createdAt') {
-        equalityQuery.greaterThan(
-          'createdAt',
-          this.state.data[this.state.data.length - 1].get('createdAt')
-        );
-      } else {
-        equalityQuery.lessThan(
-          'createdAt',
-          this.state.data[this.state.data.length - 1].get('createdAt')
-        );
-        equalityQuery.equalTo(field, comp);
-      }
-      query = Parse.Query.or(query, equalityQuery);
-      if (ascending) {
-        query.ascending(this.state.ordering);
-      } else {
-        query.descending(this.state.ordering.substr(1));
-      }
-    } else {
-      query.lessThan('createdAt', this.state.data[this.state.data.length - 1].get('createdAt'));
-      query.addDescending('createdAt');
+    if (this.relationSize === Infinity) {
+      const ids = listedObjects.map(({ id }) => id);
+      const query = relation.query().containedIn('objectId', ids).limit(ids.length);
+      this.addRelationData(await query.find({ useMasterKey }));
     }
-    query.limit(this.props.limit);
-
-    const { useMasterKey } = this.props;
-    query.find({ useMasterKey: useMasterKey }).then(nextPage => {
-      if (className === this.props.className) {
-        this.setState(state => ({
-          data: state.data.concat(nextPage),
-        }));
-      }
-    }).catch(error => {
-      const msg = typeof error === 'string' ? error : error.message;
-      this.props.showNote(msg, true);
-    });
-    this.setState({ lastMax: this.state.lastMax + this.props.limit });
   }
 
-  async updateFilters(filters) {
-    const { selection } = this.state;
-    const { className } = this.props;
-    this.setState({
-      filters: filters,
-      selection: {},
+  addRelationData(objects) {
+    this.setState(({ initialRelationData, selection, selectionInput }) => {
+      const added = objects.filter(({ id }) => !initialRelationData.some(object => object.id === id));
+      const newIds = added.map(({ id }) => id).filter(id => !this.changedIds.has(id));
+      return {
+        initialRelationData: [...initialRelationData, ...added],
+        selection: { ...selection, ...Object.fromEntries(newIds.map(id => [id, true])) },
+        // Keep the text at the end, because the user can be entering an ID
+        selectionInput: [...newIds, selectionInput].filter(Boolean).join(', '),
+      };
     });
-    await this.fetchData(className, filters);
-    Object.keys(selection).forEach(id => this.selectRow(id, true));
   }
 
-  async updateOrdering(ordering) {
-    const { className } = this.props;
-    const { filters, selection } = this.state;
-    this.setState({
-      ordering: ordering,
-      selection: {},
-    });
-    await this.fetchData(className, filters);
-    Object.keys(selection).forEach(id => this.selectRow(id, true));
-    ColumnPreferences.getColumnSort(ordering, this.context.applicationId, className);
+  updateFilters(filters) {
+    this.load({ filters, skip: 0 });
   }
 
-  async refresh() {
-    const { className } = this.props;
-    const { filters, selection } = this.state;
-    this.setState({
-      data: null,
-      lastMax: -1,
-      selection: {},
-    });
-    await this.fetchData(className, filters);
-    Object.keys(selection).forEach(id => this.selectRow(id, true));
+  updateOrdering(ordering) {
+    this.load({ ordering });
+    ColumnPreferences.getColumnSort(ordering, this.context.applicationId, this.props.className);
+  }
+
+  refresh() {
+    this.load({ data: null });
   }
 
   selectRow(id, checked) {
+    this.changedIds.add(id);
     const { column } = this.props;
     this.setState(({ selection, selectionInput }) => {
       if (checked) {
@@ -249,20 +173,17 @@ export default class ObjectPickerDialog extends React.Component {
   }
 
   updateSelectionFromInput(newValue) {
-    const { column } = this.props;
-    const isPointer = column.type === 'Pointer';
-    const newSelection = {};
-    newValue.split(', ').some(id => {
-      if (id.length === 10) {
-        newSelection[id] = true;
-        if (isPointer) {
-          this.setState({ selectionInput: id });
-          return true;
-        }
-      }
-    });
+    // The length of an ID depends on the server
+    let ids = newValue.split(',').map(id => id.trim()).filter(Boolean);
+    if (this.props.column.type === 'Pointer') {
+      ids = ids.slice(0, 1);
+    }
+    [...Object.keys(this.state.selection), ...ids]
+      .filter(id => !this.state.selection[id] || !ids.includes(id))
+      .forEach(id => this.changedIds.add(id));
     this.setState({
-      selection: newSelection,
+      selection: Object.fromEntries(ids.map(id => [id, true])),
+      selectionInput: ids.join(', '),
       disableDataBrowserKeyControls: false,
     });
   }
@@ -273,7 +194,7 @@ export default class ObjectPickerDialog extends React.Component {
     const { selection, initialRelationData } = this.state;
     const currentSelection = Object.keys(selection);
     const newValue = isRelation
-      ? currentSelection.filter(id => !initialRelationData.includes({ id }))
+      ? currentSelection.filter(id => !initialRelationData.some(object => object.id === id))
       : currentSelection;
     const toDelete = isRelation
       ? initialRelationData.filter(({ id }) => !currentSelection.includes(id))
@@ -285,10 +206,10 @@ export default class ObjectPickerDialog extends React.Component {
     const { schema, column, className, onCancel } = this.props;
     const {
       data,
-      counts,
-      filteredCounts,
+      count,
+      skip,
+      limit,
       filters,
-      lastMax,
       ordering,
       selection,
       selectionInput,
@@ -308,8 +229,6 @@ export default class ObjectPickerDialog extends React.Component {
       columns[name] = info;
     });
 
-    const count = className in filteredCounts ? filteredCounts[className] : counts[className];
-
     return (
       <Modal
         open
@@ -319,11 +238,12 @@ export default class ObjectPickerDialog extends React.Component {
         title={`Select ${column.name}`}
         subtitle={`${column.type} <${column.targetClass}>`}
         width={'80vw'}
+        initialFocusRef={column.type === 'Pointer' ? this.idFieldRef : undefined}
         customFooter={
           <div style={{ textAlign: 'right' }} className={stylesFooter.footer}>
             <div className={stylesBrowser.selectionInputWrapper}>
               <TextInput
-                id={SELECTION_INPUT_ID}
+                ref={this.idFieldRef}
                 monospace={true}
                 height="30px"
                 placeholder={
@@ -336,6 +256,7 @@ export default class ObjectPickerDialog extends React.Component {
                     disableDataBrowserKeyControls: true,
                   })
                 }
+                onFocus={this.disableDataBrowserKeyControls}
                 onBlur={newValue => this.updateSelectionFromInput(newValue)}
               />
             </div>
@@ -393,8 +314,8 @@ export default class ObjectPickerDialog extends React.Component {
             onRefresh={this.refresh}
             columns={columns}
             className={className}
-            fetchNextPage={this.fetchNextPage}
-            maxFetched={lastMax}
+            skip={skip}
+            limit={limit}
             selectRow={this.selectRow}
             selection={selection}
             data={data}
@@ -402,6 +323,15 @@ export default class ObjectPickerDialog extends React.Component {
             disableKeyControls={disableDataBrowserKeyControls}
             disableSecurityDialog={true}
             updateOrdering={this.updateOrdering}
+          />
+        </div>
+        <div className={stylesBrowserFooter.objectPickerFooter}>
+          <BrowserFooter
+            skip={skip}
+            setSkip={newSkip => newSkip !== skip && this.load({ skip: newSkip, data: null })}
+            count={count}
+            limit={limit}
+            setLimit={newLimit => this.load({ limit: newLimit, skip: 0, data: null })}
           />
         </div>
       </Modal>

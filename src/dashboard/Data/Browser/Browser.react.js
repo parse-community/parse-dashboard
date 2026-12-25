@@ -43,6 +43,7 @@ import * as ColumnPreferences from 'lib/ColumnPreferences';
 import { DefaultColumns, SpecialClasses } from 'lib/Constants';
 import generatePath from 'lib/generatePath';
 import prettyNumber from 'lib/prettyNumber';
+import queryByIds from 'lib/queryByIds';
 import queryFromFilters from 'lib/queryFromFilters';
 import { ActionTypes } from 'lib/stores/SchemaStore';
 import { ActionTypes as ConfigActionTypes } from 'lib/stores/ConfigStore';
@@ -133,8 +134,8 @@ function SelectedRowsNavigationPrompt({ when }) {
   return null;
 }
 
-// The initial and max amount of rows fetched by lazy loading
-const BROWSER_LAST_LOCATION = 'browser_last_location';
+// The key of the local storage for the locations where the data browser was left, by app
+export const BROWSER_LAST_LOCATION = 'browser_last_location';
 
 @subscribeTo('Schema', 'schema')
 @withRouter
@@ -145,6 +146,7 @@ class Browser extends DashboardView {
     this.subsection = 'Browser';
     this.noteTimeout = null;
     this.currentQuery = null;
+    this.lastRelationRequest = 0;
     this.filterPreferencesManager = null;
     const limit = window.localStorage?.getItem('browserLimit');
 
@@ -205,9 +207,6 @@ class Browser extends DashboardView {
       allClassesSchema: {},
       configData: {},
       classwiseCloudFunctions: {},
-      AggregationPanelData: {},
-      isLoadingInfoPanel: false,
-      errorAggregatedData: {},
       classFilters: {}, // Map of className -> filters array
       selectedCellsCount: 0,
       selectedData: [],
@@ -240,8 +239,6 @@ class Browser extends DashboardView {
     this.showExport = this.showExport.bind(this);
     this.login = this.login.bind(this);
     this.logout = this.logout.bind(this);
-    this.setLoadingInfoPanel = this.setLoadingInfoPanel.bind(this);
-    this.setErrorAggregatedData = this.setErrorAggregatedData.bind(this);
     this.toggleMasterKeyUsage = this.toggleMasterKeyUsage.bind(this);
     this.showAttachRowsDialog = this.showAttachRowsDialog.bind(this);
     this.cancelAttachRows = this.cancelAttachRows.bind(this);
@@ -305,25 +302,14 @@ class Browser extends DashboardView {
     this.onMouseUpRowCheckBox = this.onMouseUpRowCheckBox.bind(this);
     this.onMouseOverRowCheckBox = this.onMouseOverRowCheckBox.bind(this);
     this.classAndCloudFuntionMap = this.classAndCloudFuntionMap.bind(this);
-    this.fetchAggregationPanelData = this.fetchAggregationPanelData.bind(this);
-    this.setAggregationPanelData = this.setAggregationPanelData.bind(this);
     this.handleCellSelectionChange = this.handleCellSelectionChange.bind(this);
     this.fetchArrayConfigParams = this.fetchArrayConfigParams.bind(this);
     this.handleAddToArrayConfig = this.handleAddToArrayConfig.bind(this);
     this.handleConfirmAddToConfig = this.handleConfirmAddToConfig.bind(this);
 
-    // Map of objectId -> promise for ongoing info panel cloud function requests
-    this.infoPanelQueries = {};
-
     this.importDialogRef = null;
 
     this.dataBrowserRef = React.createRef();
-
-    window.addEventListener('popstate', () => {
-      this.setState({
-        relation: null,
-      });
-    });
   }
 
   componentWillMount() {
@@ -345,7 +331,7 @@ class Browser extends DashboardView {
 
   componentDidMount() {
     this._isMounted = true;
-    this.addLocation(this.props.params.appId);
+    this.addLocation(this.props);
     window.addEventListener('mouseup', this.onMouseUpRowCheckBox);
     get('/parse-dashboard-config.json').then(data => {
       this.setState({ configData: data });
@@ -412,8 +398,6 @@ class Browser extends DashboardView {
     if (this.currentQuery) {
       this.currentQuery.cancel();
     }
-    Object.values(this.infoPanelQueries).forEach(q => q.cancel?.());
-    this.infoPanelQueries = {};
     this.removeLocation();
     window.removeEventListener('mouseup', this.onMouseUpRowCheckBox);
   }
@@ -421,16 +405,18 @@ class Browser extends DashboardView {
   componentWillReceiveProps(nextProps, nextContext) {
     if (nextProps.params.appId !== this.props.params.appId) {
       this.removeLocation();
-      this.addLocation(nextProps.params.appId);
+      this.addLocation(nextProps);
     }
     if (
       this.props.params.appId !== nextProps.params.appId ||
       this.props.params.className !== nextProps.params.className ||
       this.props.location.search !== nextProps.location.search ||
+      this.props.params?.entityId !== nextProps.params?.entityId ||
       this.props.params?.relationName !== nextProps.params?.relationName
     ) {
       if (this.props.params.appId !== nextProps.params.appId || !this.props.params.className) {
-        this.setState({ counts: {} });
+        // The objects of the previous app must not stay, because they could be changed or deleted
+        this.setState({ counts: {}, relation: null, data: null });
         Parse.Object._clearAllState();
 
         nextProps.schema
@@ -465,89 +451,13 @@ class Browser extends DashboardView {
     }
   }
 
-  setLoadingInfoPanel(bool) {
-    this.setState({
-      isLoadingInfoPanel: bool,
-    });
-  }
-
-  setErrorAggregatedData(data) {
-    this.setState({
-      errorAggregatedData: data,
-    });
-  }
-
-  fetchAggregationPanelData(objectId, className, appId) {
-    // Cancel any existing request for this specific objectId
-    if (this.infoPanelQueries[objectId]) {
-      this.infoPanelQueries[objectId].cancel?.();
-      delete this.infoPanelQueries[objectId];
-    }
-
-    this.setState({
-      isLoadingInfoPanel: true,
-    });
-
-    const params = {
-      object: Parse.Object.extend(className).createWithoutData(objectId).toPointer(),
-    };
-    let requestTask;
-    const options = {
-      useMasterKey: true,
-      requestTask: task => {
-        requestTask = task;
-      },
-    };
-    const appName = this.props.params.appId;
-    const cloudCodeFunction =
-      this.state.classwiseCloudFunctions[`${appId}${appName}`]?.[className][0].cloudCodeFunction;
-
-    const promise = Parse.Cloud.run(cloudCodeFunction, params, options);
-    promise.cancel = () => requestTask?.abort();
-    this.infoPanelQueries[objectId] = promise;
-    promise.then(
-      result => {
-        if (this.infoPanelQueries[objectId] !== promise) {
-          return;
-        }
-        if (result && result.panel && result.panel && result.panel.segments) {
-          this.setState({ AggregationPanelData: result, isLoadingInfoPanel: false, lastFetchedObjectId: objectId });
-        } else {
-          this.setState({
-            isLoadingInfoPanel: false,
-            errorAggregatedData: 'Improper JSON format',
-          });
-          this.showNote(this.state.errorAggregatedData, true);
-        }
-      },
-      error => {
-        if (this.infoPanelQueries[objectId] !== promise) {
-          return;
-        }
-        this.setState({
-          isLoadingInfoPanel: false,
-          errorAggregatedData: error.message,
-        });
-        this.showNote(this.state.errorAggregatedData, true);
-      }
-    ).finally(() => {
-      if (this.infoPanelQueries[objectId] === promise) {
-        delete this.infoPanelQueries[objectId];
-      }
-    });
-  }
-
-  setAggregationPanelData(data) {
-    this.setState({ AggregationPanelData: data });
-  }
-
   handleCellSelectionChange(selectedCellsCount, selectedData) {
     this.setState({ selectedCellsCount, selectedData });
   }
 
-  addLocation(appId) {
+  addLocation({ params: { appId, className }, location }) {
     if (window.localStorage) {
-      const currentSearch = this.props.location?.search;
+      const currentSearch = location?.search;
       if (currentSearch) {
         const params = new URLSearchParams(currentSearch);
         if (params.has('filters')) {
@@ -567,7 +477,8 @@ class Browser extends DashboardView {
       });
 
       window.localStorage.setItem(BROWSER_LAST_LOCATION, JSON.stringify(newLastLocations));
-      if (pathname) {
+      // A URL that names a class opens that class
+      if (pathname && !className) {
         setTimeout(
           function () {
             this.props.navigate(pathname);
@@ -618,7 +529,8 @@ class Browser extends DashboardView {
   }
 
   async prefetchData(props, context) {
-    const filters = this.extractFiltersFromQuery(props);
+    // Requests for the previous view must not change the table anymore
+    const request = ++this.lastRelationRequest;
     const pagination = this.extractPaginationFromQuery(props);
     const { className, entityId, relationName } = props.params;
     const isRelationRoute = entityId && relationName;
@@ -627,13 +539,31 @@ class Browser extends DashboardView {
     const query = new URLSearchParams(props.location.search);
     const isEditFilterMode = query.get('editFilter') === 'true';
 
-    let relation = this.state.relation;
-    if (isRelationRoute && !relation) {
+    // The relation of another app isn't the one of the URL, also with the same IDs
+    let relation = props.params.appId === this.props.params.appId ? this.state.relation : null;
+    if (isRelationRoute && !this.isRelationOfURL(relation, props)) {
       const parentObjectQuery = new Parse.Query(className);
       const { useMasterKey } = this.state;
-      const parent = await parentObjectQuery.get(entityId, { useMasterKey });
+      let parent;
+      try {
+        parent = await parentObjectQuery.get(entityId, { useMasterKey });
+      } catch (error) {
+        if (request === this.lastRelationRequest) {
+          // The objects of the previous view must not stay, because they could be changed or deleted
+          this.setState({ data: [], relation: null, selection: {} });
+          this.showNote(error.message, true);
+        }
+        return;
+      }
+      if (request !== this.lastRelationRequest) {
+        return;
+      }
       relation = parent.relation(relationName);
     }
+    const filters = this.extractFiltersFromQuery(
+      props,
+      isRelationRoute ? relation.targetClassName : className
+    );
 
     // Use pagination from URL if available, otherwise keep current state or use defaults
     const skip = pagination.skip;
@@ -663,7 +593,23 @@ class Browser extends DashboardView {
     );
   }
 
-  extractFiltersFromQuery(props) {
+  // Whether the relation is the one of the URL, which it isn't while another one loads after a step in the history
+  isRelationOfURL(relation, props = this.props) {
+    const { className, entityId, relationName } = props.params;
+    return (
+      relation?.parent.className === className &&
+      relation.parent.id === entityId &&
+      relation.key === relationName
+    );
+  }
+
+  // The class of the listed objects, which is the class of the objects of a relation in its view
+  getListedClassName() {
+    return this.state.relation?.targetClassName ?? this.props.params.className;
+  }
+
+  // Reads the filters from the URL, which are for the class of the listed objects if they have no class
+  extractFiltersFromQuery(props, listedClassName) {
     let filters = new List();
     //TODO: url limit issues ( we may want to check for url limit), unlikely but possible to run into
     if (!props || !props.location || !props.location.search) {
@@ -675,11 +621,11 @@ class Browser extends DashboardView {
       queryFilters.forEach(
         filter => {
           // Convert date strings to Parse Date objects for proper Parse query functionality
-          const processedFilter = { ...filter, class: filter.class || props.params.className };
+          const processedFilter = { ...filter, class: filter.class || listedClassName };
 
           // Check the schema to see if this field is a Date type
           const classes = props.schema?.data?.get('classes');
-          const className = processedFilter.class || props.params.className;
+          const className = processedFilter.class;
           const fieldName = processedFilter.field;
 
           if (classes && className && fieldName) {
@@ -727,8 +673,8 @@ class Browser extends DashboardView {
 
   updateURL(newSkip = null, newLimit = null) {
     const source = this.props.params.className;
-    if (!source || this.state.relation) {
-      return; // Don't update URL for relations
+    if (!source) {
+      return;
     }
 
     const skip = newSkip !== null ? newSkip : this.state.skip;
@@ -758,10 +704,17 @@ class Browser extends DashboardView {
     }
 
     const queryString = queryParams.toString();
-    const url = queryString ? `browser/${source}?${queryString}` : `browser/${source}`;
+    // The path of the view, which can be the one of a relation
+    const { pathname, search } = this.props.location;
+    const url = queryString ? `${pathname}?${queryString}` : pathname;
+    if (url === pathname + search) {
+      // The URL stays the same if the default page size replaces a remembered one, so nothing else loads the page
+      this.prefetchData(this.props, this.context);
+      return;
+    }
 
     // Push new history entry instead of replacing to enable browser back button
-    this.props.navigate(generatePath(this.context, url));
+    this.props.navigate(url);
   }
 
   redirectToFirstClass(classList, context) {
@@ -831,9 +784,11 @@ class Browser extends DashboardView {
   createClass(className) {
     this.props.schema
       .dispatch(ActionTypes.CREATE_CLASS, { className })
-      .then(() => {
-        this.state.clp[className] = this.props.schema.data.get('CLPs').toJS()[className];
-        this.state.counts[className] = 0;
+      .then(data => {
+        this.setState(({ clp, counts }) => ({
+          clp: { ...clp, [className]: data.get('CLPs').toJS()[className] },
+          counts: { ...counts, [className]: 0 },
+        }));
         this.props.navigate(generatePath(this.context, 'browser/' + className));
       })
       .finally(() => {
@@ -930,8 +885,10 @@ class Browser extends DashboardView {
       defaultValue,
     };
     this.newColumn(payload, required).finally(() => {
-      this.setState({ showAddColumnDialog: false, keepAddingCols: false });
-      this.setState({ showAddColumnDialog: true, keepAddingCols: true });
+      // Open the dialog again after it was closed, so that it does not keep its values
+      this.setState({ showAddColumnDialog: false, keepAddingCols: false }, () =>
+        this.setState({ showAddColumnDialog: true, keepAddingCols: true })
+      );
     });
   }
 
@@ -1196,6 +1153,10 @@ class Browser extends DashboardView {
     // snapshot) may not reflect the freshly-loaded classes yet.
     const data = schemaData || this.props.schema.data;
     const classes = data.get('classes');
+    const clps = data.get('CLPs');
+    if (clps) {
+      this.setState({ clp: clps.toJS() });
+    }
     if (this.state.computingClassCounts === false && classes) {
       this.setState({ computingClassCounts: true });
 
@@ -1218,20 +1179,10 @@ class Browser extends DashboardView {
       } catch (error) {
         // A rejected getClassCount must not abort the reset below: otherwise
         // computingClassCounts stays latched true and the guard above blocks all
-        // future count/CLP updates (permanent deadlock).
+        // future count updates (permanent deadlock).
         console.error('Failed to fetch class counts', error);
       } finally {
-        // Read the latest CLPs after the await: a concurrent SET_CLP during the
-        // count fetch is skipped by the computingClassCounts guard above, so using
-        // the captured `data` snapshot here would clobber that update. Fall back to
-        // the snapshot only if the live schema data is unavailable. Guard the read
-        // so a missing CLPs can't throw here and re-latch computingClassCounts.
-        const schema = this.props.schema.data || data;
-        const clps = schema && schema.get('CLPs');
-        this.setState({
-          ...(clps ? { clp: clps.toJS() } : {}),
-          computingClassCounts: false,
-        });
+        this.setState({ computingClassCounts: false });
       }
     }
   }
@@ -1268,9 +1219,14 @@ class Browser extends DashboardView {
       selection: {},
       editCloneRows: null,
     };
-    if (relation) {
+    if (this.props.params.relationName) {
       this.setState(initialState);
-      this.setRelation(relation, prevFilters);
+      if (this.isRelationOfURL(relation)) {
+        // The URL has the filters that are loading, and stays the same so that the history doesn't change
+        this.fetchRelation(relation, this.extractFiltersFromQuery(this.props, relation.targetClassName));
+      } else {
+        this.prefetchData(this.props, this.context);
+      }
     } else {
       this.setState({
         ...initialState,
@@ -1283,9 +1239,8 @@ class Browser extends DashboardView {
 
   async refreshObjects(objectIds) {
     const { useMasterKey } = this.state;
-    const className = this.props.params.className;
-    const query = new Parse.Query(className);
-    query.containedIn('objectId', objectIds);
+    const className = this.getListedClassName();
+    const query = queryByIds(className, objectIds);
     this.excludeFields(query, className);
     try {
       const freshObjects = await query.find({ useMasterKey });
@@ -1293,9 +1248,10 @@ class Browser extends DashboardView {
       freshObjects.forEach(obj => {
         freshMap[obj.id] = obj;
       });
-      this.setState(prevState => ({
-        data: prevState.data.map(obj => freshMap[obj.id] || obj),
-      }));
+      this.setState(({ data }) =>
+        // There are no rows to refresh while the table loads
+        data ? { data: data.map(obj => freshMap[obj.id] || obj) } : null
+      );
     } catch (e) {
       this.showNote(e.message, true);
     }
@@ -1369,6 +1325,11 @@ class Browser extends DashboardView {
     return count;
   }
 
+  // The number of objects that match the filters, or of the values if only unique ones are listed
+  async fetchFilteredCount(source, filters, data) {
+    return this.state.isUnique ? data.length : await this.fetchParseDataCount(source, filters);
+  }
+
   async fetchData(source, filters = new List()) {
     this.loadingFilters = JSON.stringify(filters.toJSON());
     try {
@@ -1379,11 +1340,7 @@ class Browser extends DashboardView {
 
       const filteredCounts = { ...this.state.filteredCounts };
       if (filters.size > 0) {
-        if (this.state.isUnique) {
-          filteredCounts[source] = data.length;
-        } else {
-          filteredCounts[source] = await this.fetchParseDataCount(source, filters);
-        }
+        filteredCounts[source] = await this.fetchFilteredCount(source, filters, data);
       } else {
         delete filteredCounts[source];
       }
@@ -1405,9 +1362,17 @@ class Browser extends DashboardView {
   }
 
   async fetchRelation(relation, filters = new List()) {
+    // Only the last request changes the table, because the filters, order or page can change meanwhile
+    const request = ++this.lastRelationRequest;
     try {
       const data = await this.fetchParseData(relation, filters);
-      const relationCount = await this.fetchRelationCount(relation);
+      const relationCount =
+        filters.size > 0
+          ? await this.fetchFilteredCount(relation, filters, data)
+          : await this.fetchRelationCount(relation);
+      if (request !== this.lastRelationRequest) {
+        return;
+      }
       this.setState({
         relation,
         relationCount,
@@ -1417,6 +1382,9 @@ class Browser extends DashboardView {
         lastMax: this.state.limit,
       });
     } catch (error) {
+      if (request !== this.lastRelationRequest) {
+        return;
+      }
       const msg = typeof error === 'string' ? error : error.message;
       this.setState({
         data: [],
@@ -1557,7 +1525,7 @@ class Browser extends DashboardView {
     }
 
     const _filters = JSON.stringify(jsonFilters);
-    const className = this.props.params.className;
+    const className = this.getListedClassName();
 
     // Use server-loaded filters from state if available, otherwise fallback to local storage
     const existingFilters = this.state.classFilters[className] || [];
@@ -1653,12 +1621,12 @@ class Browser extends DashboardView {
       const filterToSave = {
         id: newFilterId,
         name,
-        className: this.props.params.className,
+        className: className,
         filter: _filters,
       };
       await this.filterPreferencesManager.saveFilter(
         this.context.applicationId,
-        this.props.params.className,
+        className,
         filterToSave,
         preferences.filters
       );
@@ -1667,12 +1635,12 @@ class Browser extends DashboardView {
       ClassPreferences.updatePreferences(
         preferences,
         this.context.applicationId,
-        this.props.params.className
+        className
       );
     }
 
     // Reload filters for this class to update the sidebar
-    await this.reloadClassFilters(this.props.params.className);
+    await this.reloadClassFilters(className);
 
     super.forceUpdate();
 
@@ -1702,9 +1670,10 @@ class Browser extends DashboardView {
   }
 
   async deleteFilter(filterIdOrObject) {
+    const className = this.getListedClassName();
     const preferences = ClassPreferences.getPreferences(
       this.context.applicationId,
-      this.props.params.className
+      className
     );
 
     if (preferences.filters) {
@@ -1730,7 +1699,7 @@ class Browser extends DashboardView {
       if (this.filterPreferencesManager) {
         await this.filterPreferencesManager.deleteFilter(
           this.context.applicationId,
-          this.props.params.className,
+          className,
           filterIdOrObject,
           updatedFilters
         );
@@ -1739,13 +1708,13 @@ class Browser extends DashboardView {
         ClassPreferences.updatePreferences(
           { ...preferences, filters: updatedFilters },
           this.context.applicationId,
-          this.props.params.className
+          className
         );
       }
     }
 
     // Reload filters for this class to update the sidebar
-    await this.reloadClassFilters(this.props.params.className);
+    await this.reloadClassFilters(className);
 
     super.forceUpdate();
   }
@@ -1771,21 +1740,26 @@ class Browser extends DashboardView {
   }
 
   updateOrdering(ordering) {
-    const source = this.state.relation || this.props.params.className;
+    const { relation } = this.state;
+    const { className, relationName } = this.props.params;
+    // The order is saved first, so that a relation that loads after a step in the history is sorted by it
+    ColumnPreferences.getColumnSort(ordering, this.context.applicationId, className);
+    if (relationName && !this.isRelationOfURL(relation)) {
+      this.prefetchData(this.props, this.context);
+      return;
+    }
+    // While the table loads, only the URL has the current filters
+    const filters = this.extractFiltersFromQuery(
+      this.props,
+      relation ? relation.targetClassName : className
+    );
     this.setState(
       {
         ordering: ordering,
         selection: {},
-        errorAggregatedData: {},
-        isLoadingInfoPanel: false,
-        AggregationPanelData: {},
       },
-      () => this.fetchData(source, this.state.filters)
-    );
-    ColumnPreferences.getColumnSort(
-      ordering,
-      this.context.applicationId,
-      this.props.params.className
+      () =>
+        relation ? this.fetchRelation(relation, filters) : this.fetchData(className, filters)
     );
   }
 
@@ -2141,10 +2115,8 @@ class Browser extends DashboardView {
     }
     const { useMasterKey } = this.state;
     const relation = this.state.relation;
-    const query = new Parse.Query(relation.targetClassName);
     const parent = relation.parent;
-    query.containedIn('objectId', objectIds);
-    let objects = await query.find({ useMasterKey });
+    let objects = await queryByIds(relation.targetClassName, objectIds).find({ useMasterKey });
     const missedObjectsCount = objectIds.length - objects.length;
     if (missedObjectsCount) {
       const missedObjects = [];
@@ -2206,8 +2178,7 @@ class Browser extends DashboardView {
     const { useMasterKey } = this.state;
     const parentQuery = new Parse.Query(className);
     const parent = await parentQuery.get(targetObjectId, { useMasterKey });
-    const query = new Parse.Query(targetClassName || this.props.params.className);
-    query.containedIn('objectId', objectIds);
+    const query = queryByIds(targetClassName || this.props.params.className, objectIds);
     const objects = await query.find({ useMasterKey });
     parent.relation(relationName).add(objects);
     await parent.save(null, { useMasterKey });
@@ -2250,9 +2221,10 @@ class Browser extends DashboardView {
 
   async confirmExecuteScriptRows(script) {
     const batchSize = script.executionBatchSize || 1;
+    const className = this.getListedClassName();
     try {
       const objects = Object.keys(this.state.selection).map(key =>
-        Parse.Object.extend(this.props.params.className).createWithoutData(key)
+        Parse.Object.extend(className).createWithoutData(key)
       );
 
       // Probe first object for modal response
@@ -2266,7 +2238,7 @@ class Browser extends DashboardView {
         this.handleScriptModalResponse({
           response: probeResponse,
           script,
-          className: this.props.params.className,
+          className: className,
           objectIds: objects.map(o => o.id),
         });
         return;
@@ -2407,9 +2379,7 @@ class Browser extends DashboardView {
       objectIds.push(objectId);
     }
     const className = this.props.params.className;
-    const query = new Parse.Query(className);
-    query.containedIn('objectId', objectIds);
-    const objects = await query.find({ useMasterKey });
+    const objects = await queryByIds(className, objectIds).find({ useMasterKey });
     const toClone = [];
     for (const object of objects) {
       const clonedObj = object.clone();
@@ -2456,9 +2426,20 @@ class Browser extends DashboardView {
     }
   }
 
-  showExportSelectedRowsDialog(rows) {
+  async showExportSelectedRowsDialog(rows) {
+    const { relation, filters } = this.state;
+    let exportCount;
+    if (rows['*'] && relation && filters.size > 0) {
+      // The count of a filtered relation is the number of matching objects, but all of its objects are exported
+      const request = this.lastRelationRequest;
+      exportCount = await this.fetchRelationCount(relation).catch(() => null);
+      if (request !== this.lastRelationRequest) {
+        return;
+      }
+    }
     this.setState({
       rowsToExport: rows,
+      exportCount,
     });
   }
 
@@ -2619,8 +2600,10 @@ class Browser extends DashboardView {
 
   async confirmExportSelectedRows(rows, type, indentation) {
     this.setState({ rowsToExport: null, exporting: true, exportingCount: 0 });
-    const className = this.props.params.className;
-    const query = new Parse.Query(className);
+    const className = this.getListedClassName();
+    // All rows of a relation are its objects
+    const query =
+      rows['*'] && this.state.relation ? this.state.relation.query() : new Parse.Query(className);
 
     if (!rows['*']) {
       // Export selected
@@ -2632,133 +2615,145 @@ class Browser extends DashboardView {
       query.limit(objectIds.length);
     }
 
-    const processObjects = objects => {
-      const classColumns = this.getClassColumns(className, false);
-      // create object with classColumns as property keys needed for ColumnPreferences.getOrder function
-      const columnsObject = {};
-      classColumns.forEach(column => {
-        columnsObject[column.name] = column;
-      });
-      // get ordered list of class columns
-      const columns = ColumnPreferences.getOrder(
-        columnsObject,
-        this.context.applicationId,
-        className
-      ).filter(column => column.visible);
+    const classColumns = this.getClassColumns(className, false);
+    // create object with classColumns as property keys needed for ColumnPreferences.getOrder function
+    const columnsObject = {};
+    classColumns.forEach(column => {
+      columnsObject[column.name] = column;
+    });
+    // get ordered list of class columns
+    const columns = ColumnPreferences.getOrder(
+      columnsObject,
+      this.context.applicationId,
+      className
+    ).filter(column => column.visible);
 
+    // The text of an object in the file
+    const formatObject = object => {
       if (type === '.json') {
-        const element = document.createElement('a');
-        const file = new Blob(
-          [
-            JSON.stringify(
-              objects.map(obj => {
-                const json = obj._toFullJSON();
-                delete json.__type;
-                return json;
-              }),
-              null,
-              indentation ? 2 : null
-            ),
-          ],
-          { type: 'application/json' }
-        );
-        element.href = URL.createObjectURL(file);
-        element.download = `${className}.json`;
-        document.body.appendChild(element); // Required for this to work in FireFox
-        element.click();
-        document.body.removeChild(element);
-        return;
+        const json = object._toFullJSON();
+        delete json.__type;
+        // Indented as an object in the indented list of objects
+        return indentation
+          ? `  ${JSON.stringify(json, null, 2).replace(/\n/g, '\n  ')}`
+          : JSON.stringify(json);
       }
-
-      let csvString = columns.map(column => column.name).join(',') + '\n';
-      for (const object of objects) {
-        const row = columns
-          .map(column => {
-            const type = columnsObject[column.name].type;
-            if (column.name === 'objectId') {
-              return object.id;
-            } else if (type === 'Relation' || type === 'Pointer') {
-              if (object.get(column.name)) {
-                return object.get(column.name).id;
-              } else {
-                return '';
-              }
+      return columns
+        .map(column => {
+          const type = columnsObject[column.name].type;
+          if (column.name === 'objectId') {
+            return object.id;
+          } else if (type === 'Relation' || type === 'Pointer') {
+            if (object.get(column.name)) {
+              return object.get(column.name).id;
             } else {
-              let colValue;
-              if (column.name === 'ACL') {
-                colValue = object.getACL();
+              return '';
+            }
+          } else {
+            let colValue;
+            if (column.name === 'ACL') {
+              colValue = object.getACL();
+            } else {
+              colValue = object.get(column.name);
+            }
+            // Stringify objects and arrays
+            if (
+              Object.prototype.toString.call(colValue) === '[object Object]' ||
+              Object.prototype.toString.call(colValue) === '[object Array]'
+            ) {
+              colValue = JSON.stringify(colValue);
+            }
+            if (typeof colValue === 'string') {
+              if (colValue.includes('"')) {
+                // Has quote in data, escape and quote
+                // If the value contains both a quote and delimiter, adding quotes and escaping will take care of both scenarios
+                colValue = colValue.split('"').join('""');
+                return `"${colValue}"`;
+              } else if (colValue.includes(',')) {
+                // Has delimiter in data, surround with quote (which the value doesn't already contain)
+                return `"${colValue}"`;
               } else {
-                colValue = object.get(column.name);
-              }
-              // Stringify objects and arrays
-              if (
-                Object.prototype.toString.call(colValue) === '[object Object]' ||
-                Object.prototype.toString.call(colValue) === '[object Array]'
-              ) {
-                colValue = JSON.stringify(colValue);
-              }
-              if (typeof colValue === 'string') {
-                if (colValue.includes('"')) {
-                  // Has quote in data, escape and quote
-                  // If the value contains both a quote and delimiter, adding quotes and escaping will take care of both scenarios
-                  colValue = colValue.split('"').join('""');
-                  return `"${colValue}"`;
-                } else if (colValue.includes(',')) {
-                  // Has delimiter in data, surround with quote (which the value doesn't already contain)
-                  return `"${colValue}"`;
-                } else {
-                  // No quote or delimiter, just include plainly
-                  return `${colValue}`;
-                }
-              } else if (colValue === undefined) {
-                // Export as empty CSV field
-                return '';
-              } else {
+                // No quote or delimiter, just include plainly
                 return `${colValue}`;
               }
+            } else if (colValue === undefined) {
+              // Export as empty CSV field
+              return '';
+            } else {
+              return `${colValue}`;
             }
-          })
-          .join(',');
-        csvString += row + '\n';
-      }
+          }
+        })
+        .join(',');
+    };
 
-      // Deliver to browser to download file
+    // The texts before, between and after the objects of a file
+    let [start, separator, end] = ['[', ',', ']'];
+    if (type !== '.json') {
+      [start, separator, end] = [`${columns.map(column => column.name).join(',')}\n`, '\n', '\n'];
+    } else if (indentation) {
+      [start, separator, end] = ['[\n', ',\n', '\n]'];
+    }
+
+    // Downloads a file of the texts of objects, which stay separate parts because browsers limit the length of a text
+    const writeFile = texts => {
+      let parts = [type === '.json' ? '[]' : start];
+      if (texts.length > 0) {
+        parts = [start];
+        texts.forEach((text, index) => {
+          if (index > 0) {
+            parts.push(separator);
+          }
+          parts.push(text);
+        });
+        parts.push(end);
+      }
       const element = document.createElement('a');
-      const file = new Blob([csvString], { type: 'text/csv' });
+      const file = new Blob(parts, { type: type === '.json' ? 'application/json' : 'text/csv' });
       element.href = URL.createObjectURL(file);
-      element.download = `${className}.csv`;
+      element.download = `${className}${type === '.json' ? '.json' : '.csv'}`;
       document.body.appendChild(element); // Required for this to work in FireFox
       element.click();
       document.body.removeChild(element);
     };
 
-    if (!rows['*']) {
-      const objects = await query.find({ useMasterKey: true });
-      processObjects(objects);
-      this.setState({ exporting: false, exportingCount: objects.length });
-    } else {
-      let batch = [];
-      query.eachBatch(
-        obj => {
-          batch.push(...obj);
-          if (batch.length % 10 === 0) {
-            this.setState({ exportingCount: batch.length });
-          }
-          const one_gigabyte = Math.pow(2, 30);
-          const size = new TextEncoder().encode(JSON.stringify(batch)).length / one_gigabyte;
-          if (size.length > 1) {
-            processObjects(batch);
-            batch = [];
-          }
-          if (obj.length !== 100) {
-            processObjects(batch);
-            batch = [];
-            this.setState({ exporting: false, exportingCount: 0 });
-          }
-        },
-        { useMasterKey: true }
-      );
+    try {
+      if (!rows['*']) {
+        writeFile((await query.find({ useMasterKey: true })).map(formatObject));
+      } else {
+        // Large exports are split into files of up to 1 GB
+        const maxFileSize = 2 ** 30;
+        const encoder = new TextEncoder();
+        const emptyFileSize = encoder.encode(start + end).length;
+        let texts = [];
+        let fileSize = emptyFileSize;
+        let exportedCount = 0;
+        await query.eachBatch(
+          objects => {
+            for (const object of objects) {
+              const text = formatObject(object);
+              const size = encoder.encode(text).length;
+              if (texts.length > 0 && fileSize + separator.length + size > maxFileSize) {
+                writeFile(texts);
+                texts = [];
+                fileSize = emptyFileSize;
+              }
+              // A separator is written only between objects
+              fileSize += (texts.length > 0 ? separator.length : 0) + size;
+              texts.push(text);
+            }
+            exportedCount += objects.length;
+            this.setState({ exportingCount: exportedCount });
+          },
+          { useMasterKey: true }
+        );
+        // The last objects, or only the column names if there are none
+        writeFile(texts);
+      }
+    } catch (error) {
+      this.showNote(error.message, true);
     }
+    this.setState({ exporting: false, exportingCount: 0 });
   }
 
   getClassRelationColumns(className) {
@@ -2962,14 +2957,15 @@ class Browser extends DashboardView {
   }
 
   async handleConfirmAddToConfig(value) {
+    // Another app can be opened while the config is fetched
+    const app = this.context;
     try {
       const param = this.state.addToConfigParam;
-      const configStore = getStore('Config');
-      const configData = configStore.getData(this.context);
-      const masterKeyOnlyMap = configData?.get('masterKeyOnly');
-      const masterKeyOnly = masterKeyOnlyMap?.get(param) || false;
+      // The server resets the setting if it is not sent along, so send the latest one
+      const config = await getStore('Config').dispatch(ConfigActionTypes.FETCH, {}, app);
+      const masterKeyOnly = config.get('masterKeyOnly')?.get(param) || false;
 
-      await Parse._request(
+      await app.apiRequest(
         'PUT',
         'config',
         {
@@ -3019,8 +3015,8 @@ class Browser extends DashboardView {
   }
 
   handleShowAcl(row, col) {
-    this.dataBrowserRef.current.setEditing(true);
     this.dataBrowserRef.current.setCurrent({ row, col });
+    this.dataBrowserRef.current.setEditing(true);
   }
 
   // skips key controls handling when dialog is opened
@@ -3190,14 +3186,6 @@ class Browser extends DashboardView {
               onMouseOverRowCheckBox={this.onMouseOverRowCheckBox}
               classes={this.classes}
               classwiseCloudFunctions={this.state.classwiseCloudFunctions}
-              callCloudFunction={this.fetchAggregationPanelData}
-              isLoadingCloudFunction={this.state.isLoadingInfoPanel}
-              setLoadingInfoPanel={this.setLoadingInfoPanel}
-              AggregationPanelData={this.state.AggregationPanelData}
-              setAggregationPanelData={this.setAggregationPanelData}
-              lastFetchedObjectId={this.state.lastFetchedObjectId}
-              setErrorAggregatedData={this.setErrorAggregatedData}
-              errorAggregatedData={this.state.errorAggregatedData}
               appName={this.props.params.appId}
               limit={this.state.limit}
               skip={this.state.skip}
@@ -3208,6 +3196,9 @@ class Browser extends DashboardView {
             <BrowserFooter
               skip={this.state.skip}
               setSkip={skip => {
+                if (skip === this.state.skip) {
+                  return; // Going back would lead to the same page
+                }
                 this.setState({ skip }, () => {
                   this.updateURL(skip, null);
                 });
@@ -3348,7 +3339,7 @@ class Browser extends DashboardView {
     } else if (this.state.showExecuteScriptRowsDialog) {
       extras = (
         <ExecuteScriptRowsDialog
-          currentClass={this.props.params.className}
+          currentClass={className}
           selection={this.state.selection}
           onCancel={this.cancelExecuteScriptRowsDialog}
           onConfirm={this.confirmExecuteScriptRows}
@@ -3426,6 +3417,7 @@ class Browser extends DashboardView {
           schema={this.props.schema}
           useMasterKey={this.state.useMasterKey}
           limit={this.state.limit}
+          showNote={this.showNote}
         />
       );
     } else if (this.state.rowsToExport) {
@@ -3433,7 +3425,13 @@ class Browser extends DashboardView {
         <ExportSelectedRowsDialog
           className={className}
           selection={this.state.rowsToExport}
-          count={this.state.counts[className]}
+          count={
+            this.state.relation
+              ? this.state.exportCount === undefined
+                ? this.state.relationCount
+                : this.state.exportCount
+              : this.state.counts[className]
+          }
           data={this.state.data}
           onCancel={this.cancelExportSelectedRows}
           onConfirm={(type, indentation) =>

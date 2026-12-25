@@ -37,7 +37,8 @@ export default class GeoPointEditor extends React.Component {
   }
 
   componentWillReceiveProps(props) {
-    if (props.value) {
+    // Keep the entered values if only the parent component was rendered again
+    if (props.value && props.value !== this.props.value) {
       if (props.value.latitude !== this.state.latitude) {
         this.setState({ latitude: props.value.latitude });
       }

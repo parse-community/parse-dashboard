@@ -46,7 +46,7 @@ export default class BrowserTable extends React.Component {
     } else if (this.props.newObject !== props.newObject) {
       this.setState({ offset: 0 });
       this.tableRef.current.scrollTop = 0;
-    } else if (this.props.ordering !== props.ordering) {
+    } else if (this.props.ordering !== props.ordering || this.props.skip !== props.skip) {
       this.setState({ offset: 0 });
       this.tableRef.current.scrollTop = 0;
     } else if (this.props.filters.size !== props.filters.size) {
@@ -158,8 +158,7 @@ export default class BrowserTable extends React.Component {
                 this.props.current && this.props.current.row === index
                   ? this.props.current.col
                   : undefined;
-              const isEditingRow =
-                this.props.current && this.props.current.row === index && !!this.props.editing;
+              const isEditingRow = this.props.editingCell?.row === index;
               return (
                 <div key={index} style={{ borderBottom: '1px solid #169CEE' }}>
                   <BrowserRow
@@ -194,8 +193,6 @@ export default class BrowserTable extends React.Component {
                     setCopyableValue={this.props.setCopyableValue}
                     selectedObjectId={this.props.selectedObjectId}
                     setSelectedObjectId={this.props.setSelectedObjectId}
-                    callCloudFunction={this.props.callCloudFunction}
-                    isPanelVisible={this.props.isPanelVisible}
                     setContextMenu={this.props.setContextMenu}
                     stickyLefts={stickyLefts}
                     freezeIndex={this.props.freezeIndex}
@@ -214,7 +211,6 @@ export default class BrowserTable extends React.Component {
                     onMouseOverRowCheckBox={this.props.onMouseOverRowCheckBox}
                     onMouseOverRow={this.props.onMouseOverRow}
                     setShowAggregatedData={this.props.setShowAggregatedData}
-                    setErrorAggregatedData={this.props.setErrorAggregatedData}
                     firstSelectedCell={this.props.firstSelectedCell}
                     arrayConfigParams={this.props.arrayConfigParams}
                     onAddToArrayConfig={this.props.onAddToArrayConfig}
@@ -286,8 +282,6 @@ export default class BrowserTable extends React.Component {
               setCopyableValue={this.props.setCopyableValue}
               selectedObjectId={this.props.selectedObjectId}
               setSelectedObjectId={this.props.setSelectedObjectId}
-              callCloudFunction={this.props.callCloudFunction}
-              isPanelVisible={this.props.isPanelVisible}
               setContextMenu={this.props.setContextMenu}
               stickyLefts={stickyLefts}
               freezeIndex={this.props.freezeIndex}
@@ -303,7 +297,6 @@ export default class BrowserTable extends React.Component {
               onMouseOverRowCheckBox={this.props.onMouseOverRowCheckBox}
               onMouseOverRow={this.props.onMouseOverRow}
               setShowAggregatedData={this.props.setShowAggregatedData}
-              setErrorAggregatedData={this.props.setErrorAggregatedData}
               firstSelectedCell={this.props.firstSelectedCell}
               arrayConfigParams={this.props.arrayConfigParams}
               onAddToArrayConfig={this.props.onAddToArrayConfig}
@@ -350,8 +343,7 @@ export default class BrowserTable extends React.Component {
 
         // Needed in order to force BrowserRow to update and re-render (and possibly update columns values),
         // since the "obj" instance will only be updated when the update request is done.
-        const isEditingRow =
-          this.props.current && this.props.current.row === i && !!this.props.editing;
+        const isEditingRow = this.props.editingCell?.row === i;
         rows[index] = (
           <BrowserRow
             appId={this.props.appId}
@@ -369,7 +361,6 @@ export default class BrowserTable extends React.Component {
             onPointerClick={this.props.onPointerClick}
             onPointerCmdClick={this.props.onPointerCmdClick}
             onFilterChange={this.props.onFilterChange}
-            callCloudFunction={this.props.callCloudFunction}
             order={this.props.order}
             readOnlyFields={READ_ONLY}
             row={i}
@@ -386,7 +377,6 @@ export default class BrowserTable extends React.Component {
             setCopyableValue={this.props.setCopyableValue}
             selectedObjectId={this.props.selectedObjectId}
             setSelectedObjectId={this.props.setSelectedObjectId}
-            isPanelVisible={this.props.isPanelVisible}
             setContextMenu={this.props.setContextMenu}
             stickyLefts={stickyLefts}
             freezeIndex={this.props.freezeIndex}
@@ -404,7 +394,6 @@ export default class BrowserTable extends React.Component {
             onMouseOverRowCheckBox={this.props.onMouseOverRowCheckBox}
             onMouseOverRow={this.props.onMouseOverRow}
             setShowAggregatedData={this.props.setShowAggregatedData}
-            setErrorAggregatedData={this.props.setErrorAggregatedData}
             firstSelectedCell={this.props.firstSelectedCell}
             arrayConfigParams={this.props.arrayConfigParams}
             onAddToArrayConfig={this.props.onAddToArrayConfig}
@@ -412,17 +401,16 @@ export default class BrowserTable extends React.Component {
         );
       }
 
-      if (this.props.editing) {
+      const { editingCell } = this.props;
+      if (editingCell) {
         let visible = false;
-        if (this.props.current) {
-          if (this.props.current.row < 0 && this.state.offset === 0) {
-            visible = true;
-          } else if (this.props.current.row >= this.state.offset && this.props.current.row < end) {
-            visible = true;
-          }
+        if (editingCell.row < 0 && this.state.offset === 0) {
+          visible = true;
+        } else if (editingCell.row >= this.state.offset && editingCell.row < end) {
+          visible = true;
         }
         if (visible) {
-          const { name, width } = this.props.order[this.props.current.col];
+          const { name, width } = this.props.order[editingCell.col];
           const { type, targetClass } = this.props.columns[name];
           let readonly = this.props.isUnique || READ_ONLY.indexOf(name) > -1;
           if (name === 'sessionToken') {
@@ -434,14 +422,14 @@ export default class BrowserTable extends React.Component {
             readonly = true;
           }
           let obj =
-            this.props.current.row < 0
+            editingCell.row < 0
               ? this.props.newObject
-              : this.props.data[this.props.current.row];
+              : this.props.data[editingCell.row];
           let value = obj;
-          if (!obj && this.props.current.row < -1) {
+          if (!obj && editingCell.row < -1) {
             obj =
               this.props.editCloneRows[
-                this.props.current.row + this.props.editCloneRows.length + 1
+                editingCell.row + this.props.editCloneRows.length + 1
               ];
           }
           if (!this.props.isUnique) {
@@ -467,22 +455,22 @@ export default class BrowserTable extends React.Component {
           } else if (name === 'password' && this.props.className === '_User') {
             value = '';
           }
-          let wrapTop = Math.max(0, this.props.current.row * ROW_HEIGHT);
-          if (this.props.current.row < -1 && this.props.editCloneRows) {
+          let wrapTop = Math.max(0, editingCell.row * ROW_HEIGHT);
+          if (editingCell.row < -1 && this.props.editCloneRows) {
             //for edit clone rows
             wrapTop =
-              2 * ROW_HEIGHT * (this.props.current.row + (this.props.editCloneRows.length + 1));
+              2 * ROW_HEIGHT * (editingCell.row + (this.props.editCloneRows.length + 1));
           }
-          if (this.props.current.row > -1 && this.props.newObject) {
+          if (editingCell.row > -1 && this.props.newObject) {
             //for data rows when there's new row
             wrapTop += 60;
           }
-          if (this.props.current.row >= -1 && this.props.editCloneRows) {
+          if (editingCell.row >= -1 && this.props.editCloneRows) {
             //for data rows & new row when there are edit clone rows
             wrapTop += 2 * ROW_HEIGHT * this.props.editCloneRows.length;
           }
           let wrapLeft = 30 + rowNumberWidth;
-          for (let i = 0; i < this.props.current.col; i++) {
+          for (let i = 0; i < editingCell.col; i++) {
             const column = this.props.order[i];
             wrapLeft += column.visible ? column.width : 0;
           }
@@ -498,7 +486,7 @@ export default class BrowserTable extends React.Component {
                 width={width}
                 onCommit={newValue => {
                   if (newValue !== value) {
-                    this.props.updateRow(this.props.current.row, name, newValue);
+                    this.props.updateRow(editingCell.row, name, newValue);
                   }
                   this.props.setEditing(false);
                 }}
@@ -567,7 +555,11 @@ export default class BrowserTable extends React.Component {
               {this.props.relation ? (
                 <EmptyState
                   title="No data to display"
-                  description="This relation has no rows. Attach existing rows or create row."
+                  description={
+                    this.props.filters.size > 0
+                      ? 'No rows of this relation match the filter.'
+                      : 'This relation has no rows. Attach existing rows or create row.'
+                  }
                   cta={`Create ${this.props.relation.targetClassName} and attach`}
                   action={this.props.onAddRow}
                   secondaryCta={`Attach existing rows from ${this.props.relation.targetClassName}`}
@@ -595,6 +587,11 @@ export default class BrowserTable extends React.Component {
     const totalRightOffset = aggregationPanelWidth + graphPanelWidth;
     const rightValue = `${totalRightOffset}px`;
 
+    // The selection can contain objects that are not listed
+    const { selection } = this.props;
+    const rows = this.props.data || [];
+    const selectedRows = rows.filter(row => selection?.['*'] || selection?.[row?.id]);
+
     return (
       <div
         className={styles.browser}
@@ -605,23 +602,8 @@ export default class BrowserTable extends React.Component {
         }}
       >
         <DataBrowserHeaderBar
-          selected={
-            !!this.props.selection &&
-            !!this.props.data &&
-            this.props.data.length > 0 &&
-            (!!this.props.selection['*'] ||
-              Object.values(this.props.selection).filter(checked => checked).length ===
-                this.props.data.length)
-          }
-          indeterminate={
-            !!this.props.selection &&
-            !!this.props.data &&
-            this.props.data.length > 0 &&
-            !this.props.selection['*'] &&
-            Object.values(this.props.selection).filter(checked => checked).length > 0 &&
-            Object.values(this.props.selection).filter(checked => checked).length !==
-              this.props.data.length
-          }
+          selected={rows.length > 0 && selectedRows.length === rows.length}
+          indeterminate={selectedRows.length > 0 && selectedRows.length < rows.length}
           selectAll={checked =>
             this.props.data.forEach(({ id }) => this.props.selectRow(id, checked))
           }

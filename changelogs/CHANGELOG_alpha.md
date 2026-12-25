@@ -1,3 +1,269 @@
+## [10.0.1-alpha.38](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.37...10.0.1-alpha.38) (2026-12-25)
+
+
+### Bug Fixes
+
+* Push form accepts a JSON message that is not an object ([#3611](https://github.com/parse-community/parse-dashboard/issues/3611)) ([57ad3e6](https://github.com/parse-community/parse-dashboard/commit/57ad3e6df87b20f94c8a209fc8a6ed7560c10640))
+
+## [10.0.1-alpha.37](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.36...10.0.1-alpha.37) (2026-12-25)
+
+
+### Bug Fixes
+
+* Localized push messages can get lost without a warning ([#3609](https://github.com/parse-community/parse-dashboard/issues/3609)) ([4cd7996](https://github.com/parse-community/parse-dashboard/commit/4cd79965b44577585597f936192fd3f071194ea1))
+
+## [10.0.1-alpha.36](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.35...10.0.1-alpha.36) (2026-12-25)
+
+
+### Bug Fixes
+
+* Changing the locale of a localized push message drops other locales ([#3606](https://github.com/parse-community/parse-dashboard/issues/3606)) ([86a199d](https://github.com/parse-community/parse-dashboard/commit/86a199d99f12f31d8ac113933a0a68fcc3e93fc9))
+
+## [10.0.1-alpha.35](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.34...10.0.1-alpha.35) (2026-12-24)
+
+
+### Bug Fixes
+
+* Export of all rows can write no file and doesn't split large exports ([#3604](https://github.com/parse-community/parse-dashboard/issues/3604)) ([6f59c13](https://github.com/parse-community/parse-dashboard/commit/6f59c13c694b75336d47f3b3696b48dc3615f6cd))
+
+## [10.0.1-alpha.34](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.33...10.0.1-alpha.34) (2026-12-24)
+
+
+### Bug Fixes
+
+* Changing the page size to 100 doesn't load the rows in the data browser ([#3603](https://github.com/parse-community/parse-dashboard/issues/3603)) ([21f31ae](https://github.com/parse-community/parse-dashboard/commit/21f31aeeab2c27b07b360e8e1206812986056dfc))
+
+## [10.0.1-alpha.33](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.32...10.0.1-alpha.33) (2026-12-24)
+
+
+### Bug Fixes
+
+* Push pages don't show audience load errors or device counts per locale ([#3602](https://github.com/parse-community/parse-dashboard/issues/3602)) ([ce5a6ce](https://github.com/parse-community/parse-dashboard/commit/ce5a6ce9fd1738824b341750dc0f4df821967be1))
+
+## [10.0.1-alpha.32](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.31...10.0.1-alpha.32) (2026-12-22)
+
+
+### Bug Fixes
+
+* Page buttons, saved filters, scripts and exports don't work in the view of a relation ([#3598](https://github.com/parse-community/parse-dashboard/issues/3598)) ([c3f6474](https://github.com/parse-community/parse-dashboard/commit/c3f647481f2d0b068e7e47dbbe8472a4f7a19bc7))
+
+## [10.0.1-alpha.31](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.30...10.0.1-alpha.31) (2026-12-21)
+
+
+### Bug Fixes
+
+* Push pages send removed localized messages, create audiences twice, and are blank without server connection ([#3597](https://github.com/parse-community/parse-dashboard/issues/3597)) ([07ae54d](https://github.com/parse-community/parse-dashboard/commit/07ae54dbce8ce82154403a3aaf580eb70b842210))
+
+## [10.0.1-alpha.30](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.29...10.0.1-alpha.30) (2026-12-21)
+
+
+### Bug Fixes
+
+* Going back in the browser history shows wrong objects in the view of a relation ([#3595](https://github.com/parse-community/parse-dashboard/issues/3595)) ([8ef3efb](https://github.com/parse-community/parse-dashboard/commit/8ef3efbe5ce8d325991a4337588f29a9879b47a6))
+
+## [10.0.1-alpha.29](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.28...10.0.1-alpha.29) (2026-12-21)
+
+
+### Bug Fixes
+
+* Clicking into the class of a data browser filter resets its value and regex options ([#3596](https://github.com/parse-community/parse-dashboard/issues/3596)) ([3e14e55](https://github.com/parse-community/parse-dashboard/commit/3e14e55255b8b359ffeb40d1e9f639d926028b2c))
+
+## [10.0.1-alpha.28](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.27...10.0.1-alpha.28) (2026-12-21)
+
+
+### Bug Fixes
+
+* Filters have no effect when viewing the objects of a relation ([#3592](https://github.com/parse-community/parse-dashboard/issues/3592)) ([6441c61](https://github.com/parse-community/parse-dashboard/commit/6441c61fc2405c093502bf00f26ad60661e9c14a))
+
+## [10.0.1-alpha.27](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.26...10.0.1-alpha.27) (2026-12-21)
+
+
+### Bug Fixes
+
+* Filter condition is ignored if another condition is set for the same field ([#3588](https://github.com/parse-community/parse-dashboard/issues/3588)) ([c6102a1](https://github.com/parse-community/parse-dashboard/commit/c6102a10fee587e394b3131ea4974542955d8ed9))
+
+## [10.0.1-alpha.26](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.25...10.0.1-alpha.26) (2026-12-21)
+
+
+### Bug Fixes
+
+* Push audiences can't be created and pushes aren't sent to the selected audience ([#3587](https://github.com/parse-community/parse-dashboard/issues/3587)) ([93a58e5](https://github.com/parse-community/parse-dashboard/commit/93a58e588497a4c62cd343a3b7c11ddf0add3fcc))
+
+## [10.0.1-alpha.25](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.24...10.0.1-alpha.25) (2026-12-21)
+
+
+### Bug Fixes
+
+* Pointers in array field are hidden, not linked, or crash the data browser ([#3586](https://github.com/parse-community/parse-dashboard/issues/3586)) ([13d3b27](https://github.com/parse-community/parse-dashboard/commit/13d3b27826a23ce24cf97965c18fba88688857e4))
+
+## [10.0.1-alpha.24](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.23...10.0.1-alpha.24) (2026-12-21)
+
+
+### Bug Fixes
+
+* Dashboard crashes when setting `unique` filter on pointer field to `_User` or to class with pointer key ([#3585](https://github.com/parse-community/parse-dashboard/issues/3585)) ([24faae8](https://github.com/parse-community/parse-dashboard/commit/24faae82043e4a0dcfb792b7ff01d284c0aca16d))
+
+## [10.0.1-alpha.23](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.22...10.0.1-alpha.23) (2026-12-20)
+
+
+### Bug Fixes
+
+* Dashboard keeps opening a data browser page that crashed, even if another class is opened ([#3584](https://github.com/parse-community/parse-dashboard/issues/3584)) ([2b214e7](https://github.com/parse-community/parse-dashboard/commit/2b214e7281e55ef4f6b764171d5f61c7fda1d168))
+
+## [10.0.1-alpha.22](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.21...10.0.1-alpha.22) (2026-12-20)
+
+
+### Bug Fixes
+
+* Account settings page crashes with a TypeError; remove the parse.com leftover page ([#3583](https://github.com/parse-community/parse-dashboard/issues/3583)) ([6807dd3](https://github.com/parse-community/parse-dashboard/commit/6807dd39cfa5667c57f9e4273899ef2989872825))
+
+## [10.0.1-alpha.21](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.20...10.0.1-alpha.21) (2026-12-20)
+
+
+### Bug Fixes
+
+* Deleted protected fields are hidden, CLP dialog has no scroll hint, and Protected Fields dialog doesn't link to its docs ([#3582](https://github.com/parse-community/parse-dashboard/issues/3582)) ([2b6f2da](https://github.com/parse-community/parse-dashboard/commit/2b6f2da813a060e26cbb62256c297f2daa234acb))
+
+## [10.0.1-alpha.20](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.19...10.0.1-alpha.20) (2026-12-20)
+
+
+### Bug Fixes
+
+* Protected fields and CLP dialogs offer fields of other classes and don't show save errors ([#3580](https://github.com/parse-community/parse-dashboard/issues/3580)) ([6f54723](https://github.com/parse-community/parse-dashboard/commit/6f54723817d63da76a85cf0292b75e6cca6c2aca))
+
+## [10.0.1-alpha.19](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.18...10.0.1-alpha.19) (2026-12-20)
+
+
+### Bug Fixes
+
+* MFA login fails with "CSRF token validation failed" because the login form is posted twice ([#3579](https://github.com/parse-community/parse-dashboard/issues/3579)) ([a7cad94](https://github.com/parse-community/parse-dashboard/commit/a7cad941c386821f8eec2d308c644ea1bd3fc113))
+
+## [10.0.1-alpha.18](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.17...10.0.1-alpha.18) (2026-12-20)
+
+
+### Bug Fixes
+
+* Object picker in edit row dialog drops object IDs, lists only the first page and hides errors; at most 100 rows are attached or cloned at once ([#3578](https://github.com/parse-community/parse-dashboard/issues/3578)) ([5e07835](https://github.com/parse-community/parse-dashboard/commit/5e078356c277be5113eddccb5bcba72d48006b38))
+
+## [10.0.1-alpha.17](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.16...10.0.1-alpha.17) (2026-12-20)
+
+
+### Bug Fixes
+
+* Navigating back leads to the same page after "Related records" without results; remove back button from toolbar ([#3577](https://github.com/parse-community/parse-dashboard/issues/3577)) ([4e1a406](https://github.com/parse-community/parse-dashboard/commit/4e1a4063636576cf31631862b4e008613354db2d))
+
+## [10.0.1-alpha.16](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.15...10.0.1-alpha.16) (2026-12-20)
+
+
+### Bug Fixes
+
+* Editing a cell in the data browser overwrites another row or loses the change ([#3576](https://github.com/parse-community/parse-dashboard/issues/3576)) ([f8f66af](https://github.com/parse-community/parse-dashboard/commit/f8f66af024b16f66725ee54b942bd7480f95a32a))
+
+## [10.0.1-alpha.15](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.14...10.0.1-alpha.15) (2026-12-20)
+
+
+### Bug Fixes
+
+* No error is shown if saving or deleting a config parameter fails ([#3575](https://github.com/parse-community/parse-dashboard/issues/3575)) ([3615273](https://github.com/parse-community/parse-dashboard/commit/36152732a72e6976ad4da51faccc7229fa94efc7))
+
+## [10.0.1-alpha.14](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.13...10.0.1-alpha.14) (2026-12-20)
+
+
+### Bug Fixes
+
+* Adding an entry to a config array can turn off "Requires master key" ([#3574](https://github.com/parse-community/parse-dashboard/issues/3574)) ([bc7c5fd](https://github.com/parse-community/parse-dashboard/commit/bc7c5fda80b80a825163adb4197b770d96eecb71))
+
+## [10.0.1-alpha.13](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.12...10.0.1-alpha.13) (2026-12-20)
+
+
+### Bug Fixes
+
+* Dashboard goes blank when rows are refreshed after a script while the table loads ([#3571](https://github.com/parse-community/parse-dashboard/issues/3571)) ([ecc73d0](https://github.com/parse-community/parse-dashboard/commit/ecc73d0df0605aa314d760e0f94276906fa912df))
+
+## [10.0.1-alpha.12](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.11...10.0.1-alpha.12) (2026-12-20)
+
+
+### Bug Fixes
+
+* Typed dates are discarded, config changes and permissions are outdated, and other regressions since React 19 upgrade ([#3570](https://github.com/parse-community/parse-dashboard/issues/3570)) ([c768201](https://github.com/parse-community/parse-dashboard/commit/c7682018460095c4ccdad437c99474f23e01bb4c))
+
+## [10.0.1-alpha.11](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.10...10.0.1-alpha.11) (2026-12-20)
+
+
+### Bug Fixes
+
+* Adding an info panel does nothing while no row is selected, and removing one can hide one too many ([#3569](https://github.com/parse-community/parse-dashboard/issues/3569)) ([5499dd8](https://github.com/parse-community/parse-dashboard/commit/5499dd80dd419612de6d48fa50ce53add9442701))
+
+## [10.0.1-alpha.10](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.9...10.0.1-alpha.10) (2026-12-20)
+
+
+### Bug Fixes
+
+* Object picker in edit row dialog shows no rows and loses the selection while loading ([#3566](https://github.com/parse-community/parse-dashboard/issues/3566)) ([9392912](https://github.com/parse-community/parse-dashboard/commit/9392912b72c0de353ffe4432a668f2fec6efebf9))
+
+## [10.0.1-alpha.9](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.8...10.0.1-alpha.9) (2026-12-20)
+
+
+### Bug Fixes
+
+* Info panels request data twice, share one loading and error state, and ignore `prefetchStale` ([#3564](https://github.com/parse-community/parse-dashboard/issues/3564)) ([61baa81](https://github.com/parse-community/parse-dashboard/commit/61baa81ab6495bf507229146475222313c0469c3))
+
+## [10.0.1-alpha.8](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.7...10.0.1-alpha.8) (2026-12-20)
+
+
+### Bug Fixes
+
+* Info panels show outdated data after the data table is reloaded ([#3563](https://github.com/parse-community/parse-dashboard/issues/3563)) ([fb0a235](https://github.com/parse-community/parse-dashboard/commit/fb0a235f7be2747e0f5b72efbdd9e9da8ffdc67e))
+
+## [10.0.1-alpha.7](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.6...10.0.1-alpha.7) (2026-12-19)
+
+
+### Bug Fixes
+
+* Info panel shows the data of another object or outdated data in the data browser ([#3556](https://github.com/parse-community/parse-dashboard/issues/3556)) ([9da0bd7](https://github.com/parse-community/parse-dashboard/commit/9da0bd7be2dc266be8c9f6850bc40d9d7c7dfdb2))
+
+## [10.0.1-alpha.6](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.5...10.0.1-alpha.6) (2026-12-19)
+
+
+### Bug Fixes
+
+* Info panels are cleared or page goes blank after running a script in the data browser ([#3552](https://github.com/parse-community/parse-dashboard/issues/3552)) ([194dd01](https://github.com/parse-community/parse-dashboard/commit/194dd0157a60f2aef31f5bbf152af5c33850c1a0))
+
+## [10.0.1-alpha.5](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.4...10.0.1-alpha.5) (2026-12-19)
+
+
+### Bug Fixes
+
+* Info panel media stops loading in Safari after browsing many rows ([#3550](https://github.com/parse-community/parse-dashboard/issues/3550)) ([d385428](https://github.com/parse-community/parse-dashboard/commit/d38542895f6518dd0f36d2825a310ff28ae16061))
+
+## [10.0.1-alpha.4](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.3...10.0.1-alpha.4) (2026-12-07)
+
+
+### Bug Fixes
+
+* Bump parse from 8.7.0 to 8.7.1 and ws from 8.21.0 to 8.23.0 ([#3543](https://github.com/parse-community/parse-dashboard/issues/3543)) ([45c93b0](https://github.com/parse-community/parse-dashboard/commit/45c93b0357c92e6e90870d68320d6eabf818ce66))
+
+## [10.0.1-alpha.3](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.2...10.0.1-alpha.3) (2026-12-06)
+
+
+### Bug Fixes
+
+* Bump cross-spawn from 7.0.6 to 7.1.2 ([#3539](https://github.com/parse-community/parse-dashboard/issues/3539)) ([50c7fde](https://github.com/parse-community/parse-dashboard/commit/50c7fdee81086c3b8c7d02cbe310853553c4fe59))
+
+## [10.0.1-alpha.2](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.1...10.0.1-alpha.2) (2026-12-06)
+
+
+### Bug Fixes
+
+* Bump node from 24.22.2-alpine to 24.22.3-alpine ([#3538](https://github.com/parse-community/parse-dashboard/issues/3538)) ([a755168](https://github.com/parse-community/parse-dashboard/commit/a755168dcd4c892a7847304e43f1fad2600ee533))
+
+## [10.0.1-alpha.1](https://github.com/parse-community/parse-dashboard/compare/10.0.0...10.0.1-alpha.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* Bump react-router from 7.18.2 to 7.18.7 ([#3536](https://github.com/parse-community/parse-dashboard/issues/3536)) ([f26f962](https://github.com/parse-community/parse-dashboard/commit/f26f962e0b40f5c9aff45d24ead3c21cfa26a993))
+
 # [10.0.0-alpha.1](https://github.com/parse-community/parse-dashboard/compare/9.3.0-alpha.16...10.0.0-alpha.1) (2026-11-04)
 
 

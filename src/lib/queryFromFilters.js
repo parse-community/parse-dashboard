@@ -7,14 +7,18 @@
  */
 import Parse from 'parse';
 
-export default async function queryFromFilters(className, filters) {
-  let primaryQuery;
+/**
+ * Creates the query for the objects that match the filters.
+ *
+ * @param {string|Parse.Relation} source - The class or the relation whose objects are filtered
+ * @param {List<Map>} filters - The filters, each for the objects or for a class related by a pointer
+ * @returns {Promise<Parse.Query>} The query, which can be sorted and split into pages
+ */
+export default async function queryFromFilters(source, filters) {
+  const isRelation = source instanceof Parse.Relation;
+  const primaryQuery = isRelation ? source.query() : new Parse.Query(source);
+  const { className } = primaryQuery;
   const querieslist = [];
-  if (typeof className === 'string') {
-    primaryQuery = new Parse.Query(className);
-  } else if (typeof className === 'object' && className instanceof Parse.Relation) {
-    primaryQuery = className.query();
-  }
 
   const queries = {};
   for (const filter of filters) {
@@ -34,12 +38,7 @@ export default async function queryFromFilters(className, filters) {
       const allClassesSchema = await fetchAllSchemas();
       await Promise.all(
         Object.keys(queries).map(async filterClassName => {
-          let tempquery;
-          if (typeof className === 'string') {
-            tempquery = new Parse.Query(className);
-          } else if (typeof className === 'object' && className instanceof Parse.Relation) {
-            tempquery = className.query();
-          }
+          const tempquery = new Parse.Query(className);
           const reversePointerField = getPointerField(allClassesSchema, filterClassName, className);
           const pointerField = getPointerField(allClassesSchema, className, filterClassName);
           if (!pointerField && !reversePointerField) {
@@ -66,12 +65,16 @@ export default async function queryFromFilters(className, filters) {
 
   await primaryQuery.applySchemaConstraints();
   let finalQuery;
-  if (querieslist.length > 0 || filters.length > 0) {
+  if (querieslist.length > 0) {
     finalQuery = Parse.Query.and(...querieslist, primaryQuery);
   } else {
     finalQuery = primaryQuery;
   }
 
+  if (isRelation && filters.size > 0) {
+    // Parse Server may take a page of the relation before it applies the filters, but not in a subquery
+    return new Parse.Query(className).matchesKeyInQuery('objectId', 'objectId', finalQuery);
+  }
   return finalQuery;
 }
 
@@ -154,8 +157,28 @@ function toDate(value) {
   return new Date(value);
 }
 
+// Whether a constraint has operators like `{ $gt: 5 }`, and is not a value
+function hasOperators(constraint) {
+  return (
+    constraint?.constructor === Object && Object.keys(constraint).some(key => key.startsWith('$'))
+  );
+}
+
+// Whether two constraints for the same field can be written as one, like `{ $gt: 5, $lt: 9 }`
+function canBeCombined(constraint, other) {
+  if (!hasOperators(constraint) || !hasOperators(other)) {
+    return false;
+  }
+  const names = [...Object.keys(constraint), ...Object.keys(other)];
+  const isRepeated = new Set(names).size < names.length;
+  // Parse Server finds the objects of either constraint if `$inQuery` is next to `$in`
+  const isUnion = names.includes('$inQuery') && names.includes('$in');
+  return !isRepeated && !isUnion;
+}
+
 /**
- * Applies a filter constraint to a Parse Query using plain values.
+ * Applies a filter constraint to a Parse Query using plain values. If it would replace an earlier
+ * one for the same field, like a second regular expression, the constraints are joined by `$and`.
  * This is the shared implementation used by both DataBrowser and Canvas.
  *
  * @param {Parse.Query} query - The Parse Query to apply the constraint to
@@ -166,6 +189,24 @@ function toDate(value) {
  * @returns {Parse.Query} The query with the constraint applied
  */
 export function addConstraintFromValues(query, field, constraint, compareTo, modifiers) {
+  const singleQuery = new Parse.Query(query.className);
+  setConstraint(singleQuery, field, constraint, compareTo, modifiers);
+  const condition = singleQuery.toJSON().where;
+  const where = { ...query.toJSON().where };
+
+  if (Object.keys(condition).some(key => key in where && !canBeCombined(where[key], condition[key]))) {
+    // The earlier constraints are moved too, because Parse Server rejects a relation next to `$and`
+    const { $and = [], ...others } = where;
+    return query.withJSON({ where: { $and: [...$and, others, condition] } });
+  }
+  for (const key in condition) {
+    where[key] = key in where ? { ...where[key], ...condition[key] } : condition[key];
+  }
+  return query.withJSON({ where });
+}
+
+// Sets the constraint on a query without other constraints
+function setConstraint(query, field, constraint, compareTo, modifiers) {
   switch (constraint) {
     case 'exists':
       query.exists(field);

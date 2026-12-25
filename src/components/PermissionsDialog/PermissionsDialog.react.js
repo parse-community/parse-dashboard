@@ -512,7 +512,7 @@ export default class PermissionsDialog extends React.Component {
       // hide suggestions to avoid ugly footer overlap
       this.refEntry.current.setHidden(hidden);
       // also show indicator when input is not visible
-      // this.refScrollHint.current.toggleActive(hidden);
+      this.refScrollIndicator.current.toggle(hidden);
     };
 
     this.observer = new IntersectionObserver(callback, {
@@ -1025,18 +1025,18 @@ export default class PermissionsDialog extends React.Component {
         </span>
       );
     } else if (pointer) {
-      // get class info from schema
-      const { type, targetClass } = columns[key];
-
-      const pillText = type + (targetClass ? `<${targetClass}>` : '');
+      // get class info from schema; the field is missing if it was deleted
+      const field = columns[key];
 
       label = (
         <span>
           <p>
             {key}
-            {pill(pillText)}
+            {field && pill(field.type + (field.targetClass ? `<${field.targetClass}>` : ''))}
           </p>
-          <p className={styles.hint}>Only users pointed to by this field</p>
+          <p className={styles.hint} style={{ color: field ? undefined : '#f00' }}>
+            {field ? 'Only users pointed to by this field' : 'field not found'}
+          </p>
         </span>
       );
     }

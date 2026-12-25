@@ -1,6 +1,6 @@
 {
   "name": "parse-dashboard",
-  "version": "10.0.0",
+  "version": "10.0.1-alpha.38",
   "repository": {
     "type": "git",
     "url": "https://github.com/parse-community/parse-dashboard"
@@ -64,7 +64,7 @@
     "node-fetch": "3.3.2",
     "otpauth": "9.5.2",
     "package-json": "7.0.0",
-    "parse": "8.7.0",
+    "parse": "8.7.1",
     "passport": "0.7.0",
     "passport-local": "1.0.0",
     "prismjs": "1.30.0",
@@ -81,7 +81,7 @@
     "react-popper-tooltip": "4.4.2",
     "react-resizable": "4.0.2",
     "react-rnd": "10.5.3",
-    "react-router": "7.18.2",
+    "react-router": "7.18.7",
     "regenerator-runtime": "0.14.1"
   },
   "overrides": {
@@ -92,7 +92,7 @@
       "typescript": "5.9.3"
     },
     "@saithodev/semantic-release-backmerge": {
-      "npm": "11.21.1"
+      "npm": "11.21.3"
     }
   },
   "devDependencies": {
@@ -140,7 +140,7 @@
     "typescript": "6.0.3",
     "webpack": "5.106.2",
     "webpack-cli": "7.2.1",
-    "ws": "8.21.0",
+    "ws": "8.23.0",
     "yaml": "2.8.3"
   },
   "scripts": {

@@ -394,6 +394,7 @@ export default class EditRowDialog extends React.Component {
               onCancel={() => this.toggleObjectPicker(name, false)}
               useMasterKey={useMasterKey}
               limit={this.props.limit}
+              showNote={this.props.showNote}
             />
           ) : (
             <div
@@ -431,6 +432,7 @@ export default class EditRowDialog extends React.Component {
               onCancel={() => this.toggleObjectPicker(name, false)}
               useMasterKey={useMasterKey}
               limit={this.props.limit}
+              showNote={this.props.showNote}
             />
           ) : (
             selectedObject.id && (

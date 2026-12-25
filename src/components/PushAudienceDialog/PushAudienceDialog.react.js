@@ -28,6 +28,10 @@ import { CurrentApp } from 'context/currentApp';
 
 const PARSE_SERVER_SUPPORTS_SAVED_AUDIENCES = true;
 const AUDIENCE_SIZE_FETCHING_ENABLED = true;
+// The class of the devices that an audience selects
+const INSTALLATION_CLASS = '_Installation';
+// The constraints that the data browser does not offer, and `unique`, which only the data browser supports
+const BLACKLISTED_CONSTRAINTS = Filters.BLACKLISTED_FILTERS.concat('unique');
 
 const filterFormatter = (filters, schema) => {
   return filters.map(filter => {
@@ -43,6 +47,43 @@ const filterFormatter = (filters, schema) => {
     }
     return filter;
   });
+};
+
+const isJsonObject = text => {
+  try {
+    const value = JSON.parse(text);
+    return typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length > 0;
+  } catch {
+    return false;
+  }
+};
+
+// Whether a condition has the value that its constraint needs
+const isComplete = (filter, schema) => {
+  const name = filter.get('constraint');
+  const compareTo = filter.get('compareTo');
+  const constraint = Filters.Constraints[name];
+  if (!constraint.comparable) {
+    return true;
+  }
+  if (name === 'containedIn') {
+    const field = schema[filter.get('field')];
+    return (
+      Array.isArray(compareTo) &&
+      compareTo.length > 0 &&
+      compareTo.every(item => Filters.canListHaveItem(field, item))
+    );
+  }
+  switch (constraint.field || schema[filter.get('field')].type) {
+    case 'Object':
+      return isJsonObject(compareTo);
+    case 'Number':
+      return typeof compareTo === 'number' && !isNaN(compareTo);
+    case 'Pointer':
+      return Boolean(compareTo?.objectId);
+    default:
+      return compareTo !== undefined && compareTo !== null && compareTo !== '';
+  }
 };
 
 export default class PushAudienceDialog extends React.Component {
@@ -99,11 +140,17 @@ export default class PushAudienceDialog extends React.Component {
       });
       return;
     }
-    const available = Filters.availableFilters(this.props.schema, this.state.filters);
+    const available = Filters.availableFilters(this.getFields(), this.state.filters);
     const field = Object.keys(available)[0];
+    // Every field has a condition already
+    if (!field) {
+      return;
+    }
     this.setState(
       ({ filters }) => ({
-        filters: filters.push(new Map({ field: field, constraint: available[field][0] })),
+        filters: filters.push(
+          new Map({ class: INSTALLATION_CLASS, field, constraint: available[field][0] })
+        ),
       }),
       this.fetchAudienceSize.bind(this)
     );
@@ -123,29 +170,53 @@ export default class PushAudienceDialog extends React.Component {
       //so we don't break the PIG demo
       return;
     }
-
-    let query = {};
-    const parseQuery = await queryFromFilters('_Installation', this.state.filters);
-
-    if (parseQuery && parseQuery.toJSON()) {
-      query = parseQuery.toJSON().where || {};
+    // Only the size for the current conditions is shown
+    const request = (this.sizeRequest = {});
+    if (!this.hasCompleteConditions()) {
+      return;
     }
-    query.deviceType = { $in: this.state.platforms };
-    const { xhr, promise } = this.context.fetchPushSubscriberCount(
-      PushConstants.NEW_SEGMENT_ID,
-      query
+    this.setState({ audienceSize: undefined });
+
+    // The size is null if the devices can't be counted
+    let size = { approximate: false, count: null };
+    try {
+      let query = {};
+      const parseQuery = await queryFromFilters(INSTALLATION_CLASS, this.state.filters);
+      if (this.sizeRequest !== request) {
+        return;
+      }
+
+      if (parseQuery && parseQuery.toJSON()) {
+        query = parseQuery.toJSON().where || {};
+      }
+      query.deviceType = { $in: this.state.platforms };
+      const { xhr, promise } = this.context.fetchPushSubscriberCount(
+        PushConstants.NEW_SEGMENT_ID,
+        query
+      );
+      if (this.xhrHandle) {
+        //cancel existing xhr - prevent from stacking
+        this.xhrHandle.abort();
+      }
+      this.xhrHandle = xhr;
+      size = await promise;
+    } catch (error) {
+      console.error('Error counting the devices of an audience:', error);
+    }
+    if (this.sizeRequest === request) {
+      this.setState({ approximate: size.approximate, audienceSize: size.count });
+    }
+  }
+
+  // The fields of a condition, without the device type, which is selected as a platform
+  getFields() {
+    return Object.fromEntries(
+      Object.entries(this.props.schema || {}).filter(([field]) => field !== 'deviceType')
     );
-    if (this.xhrHandle) {
-      //cancel existing xhr - prevent from stacking
-      this.xhrHandle.abort();
-    }
-    this.xhrHandle = xhr;
-    promise.then(({ approximate, count }) => {
-      this.setState({
-        approximate,
-        audienceSize: count,
-      });
-    });
+  }
+
+  hasCompleteConditions() {
+    return this.state.filters.every(filter => isComplete(filter, this.props.schema));
   }
 
   valid() {
@@ -161,11 +232,11 @@ export default class PushAudienceDialog extends React.Component {
       //check that a name is written
       return false;
     }
-    //TODO check if conditions are valid
-    return true;
+    return this.hasCompleteConditions();
   }
 
   render() {
+    const classes = { [INSTALLATION_CLASS]: this.getFields() };
     const options = [];
     const availableDevices = this.props.availableDevices;
     // TODO: handle empty case when 0 devices - should display link to device creation.
@@ -189,10 +260,10 @@ export default class PushAudienceDialog extends React.Component {
       </MultiSelect>
     );
     const nonEmptyConditions = this.state.filters.size !== 0 ? true : false;
-    const audienceSize = PushUtils.formatCountDetails(
-      this.state.audienceSize,
-      this.state.approximate
-    );
+    const audienceSize =
+      this.hasCompleteConditions() && this.state.audienceSize !== null
+        ? PushUtils.formatCountDetails(this.state.audienceSize, this.state.approximate)
+        : '-';
     const customFooter = (
       <div className={styles.footer}>
         {AUDIENCE_SIZE_FETCHING_ENABLED ? (
@@ -201,13 +272,17 @@ export default class PushAudienceDialog extends React.Component {
             <div className={styles.audienceSizeDescription}>{audienceSize}</div>
           </div>
         ) : null}
-        <Button value="Cancel" onClick={this.props.secondaryAction} />
+        <Button
+          value="Cancel"
+          disabled={this.props.progress}
+          onClick={this.props.secondaryAction}
+        />
         <Button
           primary={true}
           progress={this.props.progress}
           value={this.props.progress ? 'Creating audience...' : 'Use this audience'}
           color="blue"
-          disabled={!this.valid()}
+          disabled={!this.valid() || this.props.progress}
           onClick={this.props.primaryAction.bind(undefined, {
             platforms: this.state.platforms,
             name: this.state.audienceName,
@@ -284,7 +359,11 @@ export default class PushAudienceDialog extends React.Component {
         />
         <div className={styles.filter}>
           <Filter
-            schema={this.props.schema}
+            hideHeader
+            className={INSTALLATION_CLASS}
+            schema={classes}
+            allClasses={classes}
+            blacklist={BLACKLISTED_CONSTRAINTS}
             filters={this.state.filters}
             onChange={filters => {
               this.setState({ filters }, this.fetchAudienceSize.bind(this));

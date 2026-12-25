@@ -71,7 +71,8 @@ export default class BrowserCell extends Component {
       );
       let value = this.props.value;
       let dataValue = this.props.value.id || this.props.value.objectId;
-      if (defaultPointerKey !== 'objectId') {
+      // A raw pointer, like a unique value, has no fields to show
+      if (defaultPointerKey !== 'objectId' && !this.props.value.__type) {
         dataValue = this.props.value.get(defaultPointerKey);
         if (dataValue && typeof dataValue === 'object') {
           if (dataValue instanceof Date) {
@@ -110,42 +111,37 @@ export default class BrowserCell extends Component {
         dataValue
       );
 
-      this.copyableValue = this.props.value.id;
+      this.copyableValue = value.id;
     } else if (this.props.type === 'Array') {
+      this.copyableValue = content = JSON.stringify(this.props.value);
+      // The values of an array with pointers are shown in a row, with links to the objects of the pointers
       if (
-        this.props.value[0] &&
-        typeof this.props.value[0] === 'object' &&
-        this.props.value[0].__type === 'Pointer' &&
-        typeof this.props.onPointerClick === 'function'
+        this.props.onPointerClick &&
+        Array.isArray(this.props.value) &&
+        this.props.value.some(item => item?.__type === 'Pointer')
       ) {
-        const array = [];
-        this.props.value.map((v, i) => {
-          if (typeof v !== 'object' || v.__type !== 'Pointer') {
-            throw new Error('Invalid type found in pointer array');
-          }
-          const object = new Parse.Object(v.className);
-          object.id = v.objectId;
-          array.push(
-            <Pill
-              key={i}
-              value={v.objectId}
-              onClick={this.props.onPointerClick.bind(undefined, object)}
-              followClick={true}
-              shrinkablePill
-            />
-          );
-        });
         content = (
           <ul className={styles.pointerList}>
-            {array.map((a, i) => (
-              <li key={i}>{a}</li>
-            ))}
+            {this.props.value.map((item, i) => {
+              if (item?.__type !== 'Pointer') {
+                return <li key={i}>{JSON.stringify(item)}</li>;
+              }
+              const object = new Parse.Object(item.className);
+              object.id = item.objectId;
+              // A click with the command key opens the object in a new tab, like in a pointer cell
+              return (
+                <li key={i} onClick={e => e.metaKey && this.props.onPointerCmdClick?.(object)}>
+                  <Pill
+                    value={item.objectId}
+                    onClick={this.props.onPointerClick.bind(undefined, object)}
+                    followClick={true}
+                    fitContent
+                  />
+                </li>
+              );
+            })}
           </ul>
         );
-        // Set copyableValue to JSON string, not JSX (to avoid infinite render loop)
-        this.copyableValue = JSON.stringify(this.props.value);
-      } else {
-        this.copyableValue = content = JSON.stringify(this.props.value);
       }
     } else if (this.props.type === 'Date') {
       if (typeof value === 'object' && this.props.value.__type) {
@@ -283,7 +279,6 @@ export default class BrowserCell extends Component {
   //#region Cell Context Menu related methods
 
   onContextMenu(event) {
-    this.props.setErrorAggregatedData({});
     if (event.type !== 'contextmenu') {
       return;
     }
@@ -296,9 +291,6 @@ export default class BrowserCell extends Component {
     if (this.props.selectedObjectId !== this.props.objectId) {
       this.props.setShowAggregatedData(true);
       this.props.setSelectedObjectId(this.props.objectId);
-      if (this.props.isPanelVisible) {
-        this.props.callCloudFunction(this.props.objectId, this.props.className, this.props.appId);
-      }
     }
 
     const available = Filters.availableFilters(
@@ -466,7 +458,7 @@ export default class BrowserCell extends Component {
 
     const pointerClassName =
       (value && value.className) || (this.props.field === 'objectId' && this.props.className);
-    if (pointerClassName) {
+    if (pointerClassName && onPointerClick) {
       const relatedRecordsMenuItem = {
         text: 'Related records',
         items: [],
@@ -487,7 +479,10 @@ export default class BrowserCell extends Component {
               text: field,
               callback: () => {
                 let relatedObject = value;
-                if (this.props.field === 'objectId') {
+                if (value?.__type) {
+                  relatedObject = new Parse.Object(value.className);
+                  relatedObject.id = value.objectId;
+                } else if (this.props.field === 'objectId') {
                   relatedObject = new Parse.Object(pointerClassName);
                   relatedObject.id = value;
                 }
@@ -540,7 +535,7 @@ export default class BrowserCell extends Component {
     const { value, type, schema, onPointerClick } = this.props;
 
     // Only show for Number type cells with a value
-    if (type !== 'Number' || value === undefined || value === null) {
+    if (type !== 'Number' || value === undefined || value === null || !onPointerClick) {
       return;
     }
 
@@ -734,7 +729,7 @@ export default class BrowserCell extends Component {
         className={classes.join(' ')}
         style={style}
         onClick={e => {
-          if (e.metaKey === true && type === 'Pointer') {
+          if (e.metaKey === true && type === 'Pointer' && onPointerCmdClick) {
             onPointerCmdClick(value);
           } else {
             setCopyableValue(hidden ? undefined : this.copyableValue);

@@ -41,8 +41,6 @@ export default class BrowserRow extends Component {
       setCopyableValue,
       selectedObjectId,
       setSelectedObjectId,
-      callCloudFunction,
-      isPanelVisible,
       setCurrent,
       setEditing,
       setRelation,
@@ -66,14 +64,13 @@ export default class BrowserRow extends Component {
       }
       return acc;
     }, requiredCols);
-    // for dynamically changing required field on _User class
-    if (
-      obj.className === '_User' &&
-      (obj.get('username') !== undefined || obj.get('password') !== undefined)
-    ) {
-      requiredCols = ['username', 'password'];
-    } else if (obj.className === '_User' && obj.get('authData') !== undefined) {
-      requiredCols = ['authData'];
+    // for dynamically changing required field on _User class; a unique value is not an object
+    if (!isUnique && obj.className === '_User') {
+      if (obj.get('username') !== undefined || obj.get('password') !== undefined) {
+        requiredCols = ['username', 'password'];
+      } else if (obj.get('authData') !== undefined) {
+        requiredCols = ['authData'];
+      }
     }
     const highlightColor = '#eef4fb';
     const stickyHighlightColor = '#d6e4f0';
@@ -85,11 +82,11 @@ export default class BrowserRow extends Component {
       rowStyle.background = highlightColor;
     }
     return (
-      <div className={styles.tableRow} style={rowStyle} onMouseOver={() => onMouseOverRow(obj.id)}>
+      <div className={styles.tableRow} style={rowStyle} onMouseOver={() => onMouseOverRow?.(obj.id)}>
         <span
           className={styles.checkCell}
           onMouseUp={onMouseUpRowCheckBox}
-          onMouseOver={() => onMouseOverRowCheckBox(obj.id)}
+          onMouseOver={() => onMouseOverRowCheckBox?.(obj.id)}
           style={{
             position: 'sticky',
             left: 0,
@@ -102,7 +99,7 @@ export default class BrowserRow extends Component {
             type="checkbox"
             checked={!!selection['*'] || !!selection[obj.id]}
             onChange={e => selectRow(obj.id, e.target.checked)}
-            onMouseDown={e => onMouseDownRowCheckBox(e.target.checked)}
+            onMouseDown={e => onMouseDownRowCheckBox?.(e.target.checked)}
           />
         </span>
         {showRowNumber && (
@@ -187,8 +184,6 @@ export default class BrowserRow extends Component {
               setCopyableValue={setCopyableValue}
               selectedObjectId={selectedObjectId}
               setSelectedObjectId={setSelectedObjectId}
-              isPanelVisible={isPanelVisible}
-              callCloudFunction={callCloudFunction}
               setContextMenu={setContextMenu}
               onEditSelectedRow={onEditSelectedRow}
               showNote={this.props.showNote}
@@ -200,7 +195,6 @@ export default class BrowserRow extends Component {
               handleCellClick={this.props.handleCellClick}
               selectedCells={this.props.selectedCells}
               setShowAggregatedData={this.props.setShowAggregatedData}
-              setErrorAggregatedData={this.props.setErrorAggregatedData}
               firstSelectedCell={this.props.firstSelectedCell}
               arrayConfigParams={this.props.arrayConfigParams}
               onAddToArrayConfig={this.props.onAddToArrayConfig}

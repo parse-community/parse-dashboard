@@ -10,7 +10,6 @@ import PropTypes from 'lib/PropTypes';
 import PushAudiencesOption from 'components/PushAudiencesSelector/PushAudiencesOption.react';
 import React from 'react';
 import styles from 'components/PushAudiencesSelector/PushAudiencesSelector.scss';
-import { fromJS } from 'immutable';
 
 const AUDIENCE_SIZE_FETCHING_ENABLED = true;
 const AUDIENCE_CREATED_DATE_ENABLED = true;
@@ -18,27 +17,17 @@ const AUDIENCE_CREATED_DATE_ENABLED = true;
 const PushAudiencesOptions = ({ current, onChange, onEditAudience, schema, audiences }) => (
   <div>
     {audiences.map(({ icon, objectId, name, query, createdAt, filters }) => {
-      const queryOrFilters =
-        objectId === PushConstants.NEW_SEGMENT_ID
-          ? filters.push(
-            fromJS({
-              field: 'deviceType',
-              constraint: 'containedIn',
-              compareTo: query.deviceType['$in'],
-            })
-          )
-          : query;
       return (
         <PushAudiencesOption
           icon={icon}
-          key={objectId}
+          // The devices of an audience that is not saved are counted again after it is edited
+          key={objectId === PushConstants.NEW_SEGMENT_ID ? JSON.stringify(query) : objectId}
           id={objectId}
           name={name}
           query={query}
           createdAt={new Date(createdAt)}
           isChecked={current === objectId ? true : false}
-          //Super janky. Only works because open dashboard doesn't have saved audiences
-          onChange={() => onChange(objectId, queryOrFilters)}
+          onChange={() => onChange(objectId, query)}
           onEditAudience={onEditAudience}
           schema={schema}
           filters={filters}

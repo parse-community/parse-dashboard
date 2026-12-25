@@ -42,6 +42,14 @@
   }
 }
 
+// A pill as wide as its text and the arrow, but not wider than its container
+.fitContent {
+  width: auto;
+  max-width: 100%;
+  padding-right: 25px;
+  vertical-align: top;
+}
+
 .content {
   width: 80%;
   text-overflow: ellipsis;

@@ -10,43 +10,93 @@ import { List, Map } from 'immutable';
 import PropTypes from 'lib/PropTypes';
 import React, { useState } from 'react';
 import stringCompare from 'lib/stringCompare';
+import validateNumeric from 'lib/validateNumeric';
 import { CurrentApp } from 'context/currentApp';
 
 function changeClass(schema, filters, index, newClassName) {
   const current = filters.get(index);
+  // The data browser also calls this if its class input is left without a change
+  if (newClassName === current.get('class')) {
+    return filters;
+  }
   const field = current.get('field');
   const constraint = current.get('constraint');
   const newClassFields = Object.keys(schema[newClassName]);
   const isFieldValid = newClassFields.includes(field);
   const newField = isFieldValid ? field : newClassFields[0];
-  const allowedConstraints = Filters.FieldConstraints[schema[newClassName][newField].type];
+  const newFieldSchema = schema[newClassName][newField];
+  const allowedConstraints = Filters.FieldConstraints[newFieldSchema.type];
   const isConstraintValid = allowedConstraints.includes(constraint);
   const newConstraint = isConstraintValid ? constraint : allowedConstraints[0];
-  const defaultCompare = Filters.DefaultComparisons[schema[newClassName][newField].type];
+  // The value and the options of a regular expression are kept for a field with the same name
+  const keepsValue = isFieldValid && isConstraintValid;
   const newFilter = new Map({
     class: newClassName,
     field: newField,
     constraint: newConstraint,
-    compareTo: defaultCompare,
+    compareTo: keepsValue
+      ? getKeptValue(
+        schema[current.get('class')]?.[field],
+        newFieldSchema,
+        newConstraint,
+        current.get('compareTo')
+      )
+      : Filters.DefaultComparisons[newFieldSchema.type],
+    modifiers: keepsValue ? current.get('modifiers') : undefined,
   });
 
   return filters.set(index, newFilter);
 }
 
+// The value for a field of the type, which is a number for a numeric text of a number field
+function convertValue(type, value) {
+  const text = type === 'Number' && typeof value === 'string' ? value.trim() : '';
+  return text && validateNumeric(text) && !isNaN(text) ? Number(text) : value;
+}
+
+// The value of a filter after its field is changed, which is kept if the new field can have it
+function getKeptValue(oldField, field, constraint, value) {
+  if (constraint === 'containedIn') {
+    // A text is a list that is not complete yet, which can't be applied to a date field
+    if (!Array.isArray(value)) {
+      return typeof value === 'string' && field.type !== 'Date' ? value : [];
+    }
+    if (oldField?.type === field.type && oldField.targetClass === field.targetClass) {
+      return value;
+    }
+    const items = value.map(item => convertValue(field.type, item));
+    return items.every(item => Filters.canListHaveItem(field, item)) ? items : [];
+  }
+  const type = Filters.Constraints[constraint].field || field.type;
+  const converted = convertValue(type, value);
+  return Filters.canHaveValue({ ...field, type }, converted)
+    ? converted
+    : Filters.DefaultComparisons[type];
+}
+
 function changeField(schema, currentClassName, filters, index, newField) {
-  const allowedConstraints = Filters.FieldConstraints[schema[currentClassName][newField].type];
   const current = filters.get(index);
-  const constraint = current.get('constraint');
-  const compare = current.get('compareTo');
-  const defaultCompare = Filters.DefaultComparisons[schema[currentClassName][newField].type];
-  const useExisting = allowedConstraints.includes(constraint);
+  // The data browser also calls this if its field input is left without a change
+  if (newField === current.get('field')) {
+    return filters;
+  }
+  const newFieldSchema = schema[currentClassName][newField];
+  const allowedConstraints = Filters.FieldConstraints[newFieldSchema.type];
+  const useExisting = allowedConstraints.includes(current.get('constraint'));
+  const constraint = useExisting ? current.get('constraint') : allowedConstraints[0];
   const newFilter = new Map({
     class: currentClassName,
     field: newField,
-    constraint: useExisting
-      ? constraint
-      : Filters.FieldConstraints[schema[currentClassName][newField].type][0],
-    compareTo: useExisting && typeof defaultCompare === typeof compare ? compare : defaultCompare,
+    constraint,
+    compareTo: useExisting
+      ? getKeptValue(
+        schema[currentClassName][current.get('field')],
+        newFieldSchema,
+        constraint,
+        current.get('compareTo')
+      )
+      : Filters.DefaultComparisons[newFieldSchema.type],
+    modifiers: useExisting ? current.get('modifiers') : undefined,
   });
   return filters.set(index, newFilter);
 }
@@ -104,6 +154,7 @@ const Filter = ({
   onSearch,
   blacklist,
   className,
+  hideHeader = false,
 }) => {
   const [compare, setCompare] = useState(false);
   const hasCompareTo = filters.some(filter => filter.get('compareTo') !== undefined);
@@ -123,21 +174,23 @@ const Filter = ({
         overflowY: 'auto',
       }}
     >
-      <div
-        style={{
-          display: 'flex',
-          gap: '10px',
-          padding: '12px 15px 0px 15px',
-          color: '#343445',
-          fontWeight: '600',
-        }}
-      >
-        <div style={{ width: '140px' }}>Class</div>
-        <div style={{ width: '140px' }}>Field</div>
-        <div style={compare ? { width: '175px' } : { flex: 1 }}>Condition</div>
-        {compare && <div>Value</div>}
-        <div></div>
-      </div>
+      {!hideHeader && (
+        <div
+          style={{
+            display: 'flex',
+            gap: '10px',
+            padding: '12px 15px 0px 15px',
+            color: '#343445',
+            fontWeight: '600',
+          }}
+        >
+          <div style={{ width: '140px' }}>Class</div>
+          <div style={{ width: '140px' }}>Field</div>
+          <div style={compare ? { width: '175px' } : { flex: 1 }}>Condition</div>
+          {compare && <div>Value</div>}
+          <div></div>
+        </div>
+      )}
 
       {filters.toArray().map((filter, i) => {
         const currentClassName = filter.get('class');
@@ -246,4 +299,5 @@ Filter.propTypes = {
     'An array of filter objects. Each filter contains "field", "comparator", and "compareTo" fields.'
   ),
   renderRow: PropTypes.func.isRequired.describe('A function for rendering a row of a filter.'),
+  hideHeader: PropTypes.bool.describe('Hides the header with the labels of the columns.'),
 };

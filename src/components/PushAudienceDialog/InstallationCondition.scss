@@ -23,6 +23,11 @@
 .valueInput {
   width: 198px;
   border-right: 0;
+
+  // The text input fills the cell instead of the minimum width of a text input in a modal
+  input {
+    min-width: 0;
+  }
 }
 
 .date {

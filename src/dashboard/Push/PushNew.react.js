@@ -24,7 +24,6 @@ import Parse from 'parse';
 import pluralize from 'lib/pluralize';
 import PushAudiencesData from './PushAudiencesData.react';
 import PushPreview from 'components/PushPreview/PushPreview.react';
-import queryFromFilters from 'lib/queryFromFilters';
 import Range from 'components/Range/Range.react';
 import React from 'react';
 import SliderWrap from 'components/SliderWrap/SliderWrap.react';
@@ -35,7 +34,6 @@ import Toggle from 'components/Toggle/Toggle.react';
 import Toolbar from 'components/Toolbar/Toolbar.react';
 import { Directions } from 'lib/Constants';
 import { extractExpiration, extractPushTime } from 'lib/extractTime';
-import generatePath from 'lib/generatePath';
 import { withRouter } from 'lib/withRouter';
 
 const PARSE_SERVER_SUPPORTS_AB_TESTING = false;
@@ -52,17 +50,12 @@ const formatErrorMessage = (emptyInputMessages, key) => {
   );
 };
 
-const isValidJSON = input => {
-  let parsedJSON = null;
+// Whether the input is a JSON object, which the data of a push has to be
+const isJSONObject = input => {
   try {
-    parsedJSON = JSON.parse(input);
+    const value = JSON.parse(input);
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
   } catch {
-    /**/
-  }
-
-  if (parsedJSON !== null) {
-    return true;
-  } else {
     return false;
   }
 };
@@ -77,6 +70,7 @@ const LocalizedMessageField = ({
   currentLocaleOption,
   data,
   deviceCount,
+  disabled,
 }) => {
   const deviceCountSegment = pluralize(deviceCount, 'device');
   return (
@@ -86,6 +80,7 @@ const LocalizedMessageField = ({
         <button
           type="button"
           className={styles.localeRemoveButton}
+          disabled={disabled}
           onClick={onClickRemove.bind(undefined, id, currentLocaleOption)}
         >
           REMOVE
@@ -102,7 +97,7 @@ const LocalizedMessageField = ({
             monospace={monospace}
             placeholder={monospace ? '{\n  \u2026\n}' : 'Type your localized message\u2026'}
             value={data}
-            onChange={onChangeValue.bind(undefined, id, currentLocaleOption)}
+            onChange={onChangeValue}
           />
         }
       />
@@ -124,6 +119,7 @@ const LocalizedMessageField = ({
         input={
           <Dropdown
             value={currentLocaleOption}
+            disabled={disabled}
             onChange={nextLocaleOption =>
               onChangeLocale.call(undefined, id, nextLocaleOption, data, currentLocaleOption)
             }
@@ -149,19 +145,25 @@ class PushNew extends DashboardView {
   constructor() {
     super();
     this.xhrs = [];
+    // The latest request for the number of devices of a locale, by audience query and locale
+    this.localeCountRequest = 0;
+    this.localeCountRequests = {};
     this.section = 'Push';
     this.subsection = 'Send New Push';
     this.state = {
       pushAudiencesFetched: false,
+      pushAudiencesError: null,
       deviceCount: null,
       initialAudienceId: null,
+      newSegmentQuery: null,
       audienceSizeSuggestion: null,
       recipientCount: null,
       isLocalizationAvailable: false,
       localizedMessages: [],
       locales: [],
       availableLocales: [],
-      localeDeviceCountMap: {},
+      // The number of devices by locale, by the query of an audience
+      localeDeviceCounts: {},
       loadingLocale: true,
     };
   }
@@ -175,9 +177,17 @@ class PushNew extends DashboardView {
       options.min = PushConstants.INITIAL_PAGE_SIZE;
       this.setState({ initialAudienceId: query.get('audienceId') });
     }
-    this.props.pushaudiences.dispatch(PushAudiencesStore.ActionTypes.FETCH, options).then(() => {
-      this.setState({ pushAudiencesFetched: true });
-    });
+    this.props.pushaudiences.dispatch(PushAudiencesStore.ActionTypes.FETCH, options).then(
+      () => {
+        this.setState({ pushAudiencesFetched: true }, () => {
+          // The devices of the audience in the URL can be counted once its query is loaded
+          this.fetchLocaleDeviceCounts(this.state.initialAudienceId, this.state.localizedMessages);
+        });
+      },
+      error => {
+        this.setState({ pushAudiencesError: error.message });
+      }
+    );
 
     const available = this.context.isLocalizationAvailable();
     if (available) {
@@ -205,6 +215,46 @@ class PushNew extends DashboardView {
     });
   }
 
+  // The query for the devices of an audience, or no value if the audience does not exist
+  getAudienceQuery(audienceId) {
+    if (audienceId === 'everyone') {
+      return {};
+    }
+    if (audienceId === PushConstants.NEW_SEGMENT_ID) {
+      return this.state.newSegmentQuery;
+    }
+    const audiences = this.props.pushaudiences.data?.get('audiences');
+    return audiences?.find(({ objectId }) => objectId === audienceId)?.query;
+  }
+
+  // Counts the devices of the audience for the locales of the localized messages
+  fetchLocaleDeviceCounts(audienceId, localizedMessages) {
+    const where = this.getAudienceQuery(audienceId);
+    if (!where || localizedMessages.length === 0) {
+      return;
+    }
+    // The counts are kept by audience, so that only those of the audience of the form are shown
+    const key = JSON.stringify(where);
+    const locales = localizedMessages.map(({ locale }) => locale);
+    const request = ++this.localeCountRequest;
+    locales.forEach(locale => (this.localeCountRequests[JSON.stringify([key, locale])] = request));
+    const { xhr, promise } = this.context.fetchPushLocaleDeviceCount(where, locales);
+    promise.then(counts => {
+      // Only the latest request for a locale is shown, and no number if its devices can't be counted
+      const latest = locales.filter(
+        locale => this.localeCountRequests[JSON.stringify([key, locale])] === request
+      );
+      const localeCounts = Object.fromEntries(latest.map(locale => [locale, counts[locale]]));
+      this.setState(({ localeDeviceCounts }) => ({
+        localeDeviceCounts: {
+          ...localeDeviceCounts,
+          [key]: { ...localeDeviceCounts[key], ...localeCounts },
+        },
+      }));
+    });
+    this.xhrs.push(xhr);
+  }
+
   //TODO: scroll audience row into view if req.
 
   handlePushSubmit(changes) {
@@ -216,51 +266,30 @@ class PushNew extends DashboardView {
 
     const push_time = extractPushTime(changes);
 
-    // Gather the translations, and inject into the payload
-    const needle = 'translation[';
-    Object.keys(changes).forEach(key => {
-      // translations are stored as `tranlation[lang]` strings as keys,
-      // this is why we slice it this way
-      if (key.indexOf(needle) === 0) {
-        const locale = key.slice(needle.length, key.length - 1);
-        payload[`alert-${locale}`] = changes[key];
-      }
-    });
+    // Only the localized messages that the form shows are sent
+    if (changes.translation_enable) {
+      this.state.localizedMessages.forEach(({ locale }) => {
+        const message = changes[`translation[${locale}]`];
+        if (message) {
+          payload[`alert-${locale}`] = message;
+        }
+      });
+    }
 
+    const audience_id = changes.audience_id;
     const body = {
       data: payload,
-      where: changes.target || new Parse.Query(Parse.Installation),
+      where: this.getAudienceQuery(audience_id),
       push_time,
     };
     Object.assign(body, extractExpiration(changes));
 
-    const audience_id = changes.audience_id;
     // Only set the audience ID if it is a saved audience.
     if (audience_id != PushConstants.NEW_SEGMENT_ID && audience_id != 'everyone') {
       body.audience_id = audience_id;
-      const pushAudience = this.props.pushaudiences.data
-        .get('audiences')
-        .toJS()
-        .find(a => a.objectId === audience_id);
-      body.where = pushAudience.query;
     }
 
-    return Parse.Push.send(body, {
-      useMasterKey: true,
-    }).then(({ error }) => {
-      //navigate to push index page and clear cache once push store is created
-      if (error) {
-        throw { error };
-      } else {
-        //TODO: global success message banner for passing successful creation - store should also be cleared
-        const PARSE_SERVER_SUPPORTS_PUSH_INDEX = false;
-        if (PARSE_SERVER_SUPPORTS_PUSH_INDEX) {
-          this.props.navigate(generatePath(this.context, 'push/activity'));
-        } else {
-          return;
-        }
-      }
-    });
+    return Parse.Push.send(body, { useMasterKey: true });
   }
 
   renderExperimentContent(fields, setField) {
@@ -643,7 +672,7 @@ class PushNew extends DashboardView {
     ];
   }
 
-  renderForm({ fields, setField }) {
+  renderForm({ fields, setField, isSaving }) {
     const multiMessage = fields.exp_enable && fields.exp_type === 'message';
 
     const classes = this.props.schema.data.get('classes');
@@ -669,6 +698,10 @@ class PushNew extends DashboardView {
               value={fields.translation_enable}
               onChange={value => {
                 setField('translation_enable', value || null);
+                // The audience can have changed while the localized messages were hidden
+                if (value) {
+                  this.fetchLocaleDeviceCounts(fields.audience_id, this.state.localizedMessages);
+                }
               }}
             />
           }
@@ -689,8 +722,12 @@ class PushNew extends DashboardView {
                 return (
                   <LocalizedMessageField
                     id={i}
+                    // The form ignores changes while a push is sent
+                    disabled={isSaving}
                     currentLocaleOption={message.locale}
                     localeOptions={[message.locale].concat(this.state.availableLocales).sort()}
+                    // The form has the message that is sent
+                    data={fields[`translation[${message.locale}]`] ?? ''}
                     onClickRemove={(id, currentLocaleOption) => {
                       const localizedMessages = this.state.localizedMessages;
                       const availableLocales = this.state.availableLocales;
@@ -700,40 +737,24 @@ class PushNew extends DashboardView {
                         localizedMessages,
                         availableLocales: availableLocales.sort(),
                       });
+                      setField(`translation[${currentLocaleOption}]`, null);
                     }}
-                    deviceCount={this.state.localeDeviceCountMap[message.locale]}
-                    onChangeValue={(id, locale, value) => {
-                      const localizedMessages = this.state.localizedMessages;
-                      localizedMessages[id] = {
-                        locale,
-                        value,
-                      };
-                      this.setState({
-                        localizedMessages,
-                      });
-                      setField(`translation[${locale}]`, value);
-                    }}
+                    deviceCount={
+                      this.state.localeDeviceCounts[
+                        JSON.stringify(this.getAudienceQuery(fields.audience_id))
+                      ]?.[message.locale]
+                    }
+                    onChangeValue={setField.bind(null, `translation[${message.locale}]`)}
                     onChangeLocale={(id, locale, value, prevLocale) => {
                       const localizedMessages = this.state.localizedMessages;
                       const availableLocales = this.state.availableLocales;
-                      localizedMessages[id] = {
-                        locale,
-                        value,
-                      };
+                      localizedMessages[id] = { locale };
 
-                      availableLocales.splice(availableLocales.indexOf(locale));
+                      availableLocales.splice(availableLocales.indexOf(locale), 1);
                       availableLocales.unshift(prevLocale);
                       setField(`translation[${prevLocale}]`, null);
 
-                      const { xhr, promise } = this.context.fetchPushLocaleDeviceCount(
-                        fields.audience_id,
-                        fields.target,
-                        this.state.locales
-                      );
-                      promise.then(localeDeviceCountMap => {
-                        this.setState({ localeDeviceCountMap });
-                      });
-                      this.xhrs.push(xhr);
+                      this.fetchLocaleDeviceCounts(fields.audience_id, localizedMessages);
 
                       this.setState({
                         localizedMessages,
@@ -757,7 +778,7 @@ class PushNew extends DashboardView {
             ) : !this.state.loadingLocale && this.state.availableLocales.length === 0 ? null : (
               <Button
                 progress={this.state.loadingLocale}
-                disabled={this.state.availableLocales.length === 0}
+                disabled={isSaving || this.state.availableLocales.length === 0}
                 value={this.state.loadingLocale ? 'Loading locales...' : 'Add a Localization'}
                 onClick={() => {
                   const currentLocale = this.state.availableLocales[0];
@@ -771,15 +792,7 @@ class PushNew extends DashboardView {
                       availableLocales: this.state.availableLocales.slice(1),
                     },
                     () => {
-                      const { xhr, promise } = this.context.fetchPushLocaleDeviceCount(
-                        fields.audience_id,
-                        fields.target,
-                        this.state.locales
-                      );
-                      promise.then(localeDeviceCountMap => {
-                        this.setState({ localeDeviceCountMap });
-                      });
-                      this.xhrs.push(xhr);
+                      this.fetchLocaleDeviceCounts(fields.audience_id, this.state.localizedMessages);
                     }
                   );
                 }}
@@ -797,26 +810,18 @@ class PushNew extends DashboardView {
       >
         <PushAudiencesData
           loaded={this.state.pushAudiencesFetched}
+          loadError={this.state.pushAudiencesError}
           schema={schema}
           pushAudiencesStore={this.props.pushaudiences}
           current={fields.audience_id}
-          onChange={async (audienceId, queryOrFilters, deviceCount) => {
-            this.setState({ deviceCount, audienceId });
+          onChange={(audienceId, query) => {
             setField('audience_id', audienceId);
-            if (audienceId === PushConstants.NEW_SEGMENT_ID) {
-              // Horrible code here is due to old rails code that sent pushes through it's own endpoint, while Parse Server sends through Parse.Push.
-              // Ideally, we would pass a Parse.Query around everywhere.
-              if (queryOrFilters instanceof Parse.Query) {
-                setField('target', queryOrFilters);
-              } else {
-                try {
-                  const query = await queryFromFilters('_Installation', queryOrFilters);
-                  setField('target', query);
-                } catch (error) {
-                  console.error('Error in pushnew queryfilters:', error);
-                }
-              }
-            }
+            const newSegmentQuery =
+              audienceId === PushConstants.NEW_SEGMENT_ID ? query : this.state.newSegmentQuery;
+            // The devices of the localized messages are counted for the audience
+            this.setState({ newSegmentQuery }, () => {
+              this.fetchLocaleDeviceCounts(audienceId, this.state.localizedMessages);
+            });
           }}
         />
       </Fieldset>
@@ -925,7 +930,7 @@ class PushNew extends DashboardView {
     const emptyInputMessages = [];
     const invalidInputMessages = [];
 
-    if (!this.state.audienceId) {
+    if (!this.getAudienceQuery(changes.audience_id)) {
       emptyInputMessages.push('target audience');
     }
 
@@ -949,10 +954,10 @@ class PushNew extends DashboardView {
       if (changes.data.trim() === '') {
         emptyInputMessages.push('message');
       } else if (changes.data_type === 'json') {
-        if (!isValidJSON(changes.data)) {
+        if (!isJSONObject(changes.data)) {
           invalidInputMessages.push(
             <span key="invalid-json">
-              Your <strong>message</strong> is not valid JSON.
+              Your <strong>message</strong> is not a valid JSON object.
             </span>
           );
         }
@@ -960,9 +965,9 @@ class PushNew extends DashboardView {
 
       // localized message is empty
       if (changes.translation_enable) {
-        this.state.localizedMessages.forEach(message => {
-          if (!message.value || message.value.trim() === '') {
-            emptyInputMessages.push(`message for ${message.locale} locale`);
+        this.state.localizedMessages.forEach(({ locale }) => {
+          if (!changes[`translation[${locale}]`]?.trim()) {
+            emptyInputMessages.push(`message for ${locale} locale`);
           }
         });
       }
@@ -981,10 +986,10 @@ class PushNew extends DashboardView {
         if (changes.data1.trim() === '') {
           emptyInputMessages.push('message for Group A');
         } else if (changes.data_type_1 === 'json') {
-          if (!isValidJSON(changes.data)) {
+          if (!isJSONObject(changes.data)) {
             invalidInputMessages.push(
               <span className={styles.invalidMessage} key="invalid-json-a">
-                Your <strong>message for Group A</strong> is not valid JSON.
+                Your <strong>message for Group A</strong> is not a valid JSON object.
               </span>
             );
           }
@@ -992,10 +997,10 @@ class PushNew extends DashboardView {
         if (changes.data2.trim() === '') {
           emptyInputMessages.push('message for Group B');
         } else if (changes.data_type_2 === 'json') {
-          if (!isValidJSON(changes.data)) {
+          if (!isJSONObject(changes.data)) {
             invalidInputMessages.push(
               <span className={styles.invalidMessage} key="invalid-json-b">
-                Your <strong>message for Group B</strong> is not valid JSON.
+                Your <strong>message for Group B</strong> is not a valid JSON object.
               </span>
             );
           }
@@ -1014,10 +1019,10 @@ class PushNew extends DashboardView {
         if (changes.data.trim() === '') {
           emptyInputMessages.push('message');
         } else if (changes.data_type === 'json') {
-          if (!isValidJSON(changes.data)) {
+          if (!isJSONObject(changes.data)) {
             invalidInputMessages.push(
               <span key="invalid-json">
-                You <strong>message</strong> is not valid JSON.
+                Your <strong>message</strong> is not a valid JSON object.
               </span>
             );
           }
@@ -1081,6 +1086,9 @@ class PushNew extends DashboardView {
         submitText="Send push"
         onSubmit={({ changes }) => this.handlePushSubmit(changes)}
         inProgressText={'Sending\u2026'}
+        succeededText={({ changes }) =>
+          changes.push_time_type === 'now' ? 'Sent!' : 'Scheduled!'
+        }
         renderForm={this.renderForm.bind(this)}
         validate={({ changes }) => this.valid(changes)}
         footerContents={({ changes }) => {
