@@ -764,7 +764,11 @@ export default class PermissionsDialog extends React.Component {
           }
 
           // check if key already in list
-          if (this.state.keys.indexOf(key) > -1 || this.state.newKeys.indexOf(key) > -1) {
+          if (
+            this.state.keys.indexOf(key) > -1 ||
+            this.state.newKeys.indexOf(key) > -1 ||
+            this.state.pointers.indexOf(key) > -1
+          ) {
             return this.setState({
               entryError: 'You already have a row for this object',
             });
@@ -1131,7 +1135,7 @@ export default class PermissionsDialog extends React.Component {
 
     const keys = this.state.keys;
     const newKeys = this.state.newKeys;
-    const allKeys = [...keys, ...newKeys];
+    const allKeys = [...keys, ...newKeys, ...this.state.pointers];
 
     // "userPointer:" fields that were not added yet
     const unusedPointerFields = userPointers.filter(

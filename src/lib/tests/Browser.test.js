@@ -453,19 +453,25 @@ describe('Data browser', () => {
       return input;
     }
 
+    const userFieldHint = 'Only users pointed to by this field';
+
     it.each([
-      ['Class Level Permissions', 'author', 'Save CLP', permissions => permissions.get.pointerFields, ['author']],
-      ['Protected Fields', 'userField:author', 'Save', permissions => permissions.protectedFields['userField:author'], []],
-    ])('adds a row for the suggestion that is clicked in the dialog %s', async (dialog, suggestion, save, getSaved, saved) => {
-      await renderBrowser();
+      ['Class Level Permissions', 'author', userFieldHint, 'Save CLP', permissions => permissions.get.pointerFields, ['author']],
+      ['Protected Fields', 'userField:author', userFieldHint, 'Save', permissions => permissions.protectedFields['userField:author'], []],
+      ['Protected Fields', 'authenticated', 'Applies to any logged user', 'Save', permissions => permissions.protectedFields.authenticated, []],
+    ])(
+      'adds a row in the dialog %s when the suggestion %s is clicked',
+      async (dialog, suggestion, hint, save, getSaved, saved) => {
+        await renderBrowser();
 
-      const input = await clickSuggestion(dialog, suggestion);
+        const input = await clickSuggestion(dialog, suggestion);
 
-      await waitFor(() => getByText('Only users pointed to by this field'));
-      expect(input.value).toBe('');
-      await click(save);
-      await waitFor(() => expect(getSaved(schemas.Item.classLevelPermissions)).toEqual(saved));
-    });
+        await waitFor(() => getByText(hint));
+        expect(input.value).toBe('');
+        await click(save);
+        await waitFor(() => expect(getSaved(schemas.Item.classLevelPermissions)).toEqual(saved));
+      }
+    );
 
     it.each(['Class Level Permissions', 'Protected Fields'])(
       'only completes the text for the suggested prefix that is clicked in the dialog %s',
@@ -480,6 +486,34 @@ describe('Data browser', () => {
         expect(calls.filter(([, path]) => path === 'classes/_Role')).toEqual([]);
       }
     );
+
+    describe('a user field that has a row in the dialog Class Level Permissions', () => {
+      let input;
+
+      beforeEach(async () => {
+        schemas.Item.classLevelPermissions.get.pointerFields = ['author'];
+        await renderBrowser();
+        await openPermissions();
+        input = document.querySelector('input[role="combobox"]');
+        input.focus();
+        await waitFor(() => expect(document.querySelectorAll('.suggestions li').length).toBeGreaterThan(0));
+      });
+
+      it('is not suggested again', () => {
+        expect([...document.querySelectorAll('.suggestions li')].map(({ textContent }) => textContent)).toEqual([
+          'role:',
+        ]);
+      });
+
+      it('is not added again when it is entered', async () => {
+        enterText(input, 'author');
+        await waitFor(() => expect(input.value).toBe('author'));
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true }));
+
+        await waitFor(() => getByText('You already have a row for this object'));
+        expect([...document.querySelectorAll('p')].filter(({ textContent }) => textContent === userFieldHint)).toHaveLength(1);
+      });
+    });
 
     it('shows the error if the fields can not be saved, and keeps the saved fields', async () => {
       await renderBrowser();
