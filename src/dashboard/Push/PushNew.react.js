@@ -50,17 +50,12 @@ const formatErrorMessage = (emptyInputMessages, key) => {
   );
 };
 
-const isValidJSON = input => {
-  let parsedJSON = null;
+// Whether the input is a JSON object, which the data of a push has to be
+const isJSONObject = input => {
   try {
-    parsedJSON = JSON.parse(input);
+    const value = JSON.parse(input);
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
   } catch {
-    /**/
-  }
-
-  if (parsedJSON !== null) {
-    return true;
-  } else {
     return false;
   }
 };
@@ -959,10 +954,10 @@ class PushNew extends DashboardView {
       if (changes.data.trim() === '') {
         emptyInputMessages.push('message');
       } else if (changes.data_type === 'json') {
-        if (!isValidJSON(changes.data)) {
+        if (!isJSONObject(changes.data)) {
           invalidInputMessages.push(
             <span key="invalid-json">
-              Your <strong>message</strong> is not valid JSON.
+              Your <strong>message</strong> is not a valid JSON object.
             </span>
           );
         }
@@ -991,10 +986,10 @@ class PushNew extends DashboardView {
         if (changes.data1.trim() === '') {
           emptyInputMessages.push('message for Group A');
         } else if (changes.data_type_1 === 'json') {
-          if (!isValidJSON(changes.data)) {
+          if (!isJSONObject(changes.data)) {
             invalidInputMessages.push(
               <span className={styles.invalidMessage} key="invalid-json-a">
-                Your <strong>message for Group A</strong> is not valid JSON.
+                Your <strong>message for Group A</strong> is not a valid JSON object.
               </span>
             );
           }
@@ -1002,10 +997,10 @@ class PushNew extends DashboardView {
         if (changes.data2.trim() === '') {
           emptyInputMessages.push('message for Group B');
         } else if (changes.data_type_2 === 'json') {
-          if (!isValidJSON(changes.data)) {
+          if (!isJSONObject(changes.data)) {
             invalidInputMessages.push(
               <span className={styles.invalidMessage} key="invalid-json-b">
-                Your <strong>message for Group B</strong> is not valid JSON.
+                Your <strong>message for Group B</strong> is not a valid JSON object.
               </span>
             );
           }
@@ -1024,10 +1019,10 @@ class PushNew extends DashboardView {
         if (changes.data.trim() === '') {
           emptyInputMessages.push('message');
         } else if (changes.data_type === 'json') {
-          if (!isValidJSON(changes.data)) {
+          if (!isJSONObject(changes.data)) {
             invalidInputMessages.push(
               <span key="invalid-json">
-                You <strong>message</strong> is not valid JSON.
+                Your <strong>message</strong> is not a valid JSON object.
               </span>
             );
           }

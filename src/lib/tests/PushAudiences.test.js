@@ -778,6 +778,28 @@ describe('Send a push', () => {
     expect(errors).toEqual([]);
   });
 
+  it.each([
+    ['a text', '"Hello"'],
+    ['a number', '5'],
+    ['a boolean', 'true'],
+    ['an array', '["Hello"]'],
+    ['null', 'null'],
+    ['not valid', '{alert}'],
+  ])('sends no push with a JSON message that is %s', async (_, message) => {
+    await openForm('push/new?audienceId=everyone');
+    await click('JSON');
+    enterMessage(message);
+
+    await waitFor(() => expect(getFooter()).toBe('Your message is not a valid JSON object.'));
+    await click('Send push');
+    enterMessage('{"alert":"Hello"}');
+    await waitFor(() => expect(getFooter()).toBe('It will be sent immediately.'));
+    await click('Send push');
+    await waitFor(() => expect(pushes).toHaveLength(1));
+    expect(pushes[0].data).toEqual({ alert: 'Hello' });
+    expect(errors).toEqual([]);
+  });
+
   it('sends the next push to the new conditions of an audience that is edited while a push is sent', async () => {
     await openNewAudience();
     await enterValue(await addCondition('appVersion', 'equals'), '1');
@@ -1112,6 +1134,18 @@ describe('Send a push', () => {
       await addLocalizedMessage('Hallo');
 
       expect((await sendPush('Hello')).data).toEqual({ alert: 'Hello', 'alert-de': 'Hallo' });
+    });
+
+    it('sends a JSON message with the badge and a localized message', async () => {
+      await addLocalizedMessage('Hallo');
+      await click('JSON');
+      enterMessage('{"alert":"Hello"}');
+      dispatchMouseEvent(getByText('Increment the app badge?').closest('.field').querySelector('.switch'), 'click');
+
+      await click('Send push');
+
+      await waitFor(() => expect(pushes).toHaveLength(1));
+      expect(pushes[0].data).toEqual({ alert: 'Hello', badge: 'Increment', 'alert-de': 'Hallo' });
     });
 
     // The locales and the texts of the localized messages that the form shows
