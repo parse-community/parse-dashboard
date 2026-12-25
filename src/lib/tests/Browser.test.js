@@ -1422,6 +1422,12 @@ describe('Data browser', () => {
     // The marker of a class in the sidebar while its rows are counted
     const counting = '...';
 
+    // Lets the schema of the second app be fetched again, as it is after a minute
+    function expireSchema() {
+      const schema = StateManager.getAppState('Schema', secondApp);
+      StateManager.setAppState('Schema', secondApp, schema.set('lastFetch', new Date(0)));
+    }
+
     it('keeps its classes when the app that was opened before answers late', async () => {
       const held = (heldSchemas = []);
       showBrowserOfApps('/apps/App/browser/Item');
@@ -1456,12 +1462,7 @@ describe('Data browser', () => {
       await waitFor(() => getByText(secondItem));
       navigate('/apps/App/browser/Item');
       await waitFor(() => getByText(`${rows.length} objects • Public Read and Write enabled`));
-      // The schema of the second app is fetched again after a minute
-      StateManager.setAppState(
-        'Schema',
-        secondApp,
-        StateManager.getAppState('Schema', secondApp).set('lastFetch', new Date(0))
-      );
+      expireSchema();
       const held = (heldSchemas = []);
 
       navigate('/apps/SecondApp/browser/Item');
@@ -1514,6 +1515,24 @@ describe('Data browser', () => {
       getByText(secondItem);
     });
 
+    it('does not show the row counts of the app that was opened before while its schema is fetched again', async () => {
+      showBrowserOfApps('/apps/SecondApp/browser/Item');
+      await waitFor(() => getByText(secondItem));
+      const held = (heldCounts = []);
+      navigate('/apps/App/browser/Item');
+      await waitFor(() => expect(held).not.toHaveLength(0));
+      heldCounts = null;
+      expireSchema();
+      const heldSchemasOfSecondApp = (heldSchemas = []);
+
+      navigate('/apps/SecondApp/browser/Item');
+      await waitFor(() => expect(heldSchemasOfSecondApp).not.toHaveLength(0));
+      held.forEach(release => release());
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      expect(() => getByText(`${rows.length} objects`)).toThrow();
+    });
+
     it('counts its rows while the rows of the app that was opened before are still counted', async () => {
       const held = (heldCounts = []);
       showBrowserOfApps('/apps/App/browser/Item');
@@ -1533,6 +1552,24 @@ describe('Data browser', () => {
       await waitFor(() => expect(held.some(release => release.isSecondApp)).toBe(true));
 
       held.filter(release => !release.isSecondApp).forEach(release => release());
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      getByText(counting);
+    });
+
+    it('is counted again when it is opened again, without the counts that were requested before', async () => {
+      const held = (heldCounts = []);
+      showBrowserOfApps('/apps/SecondApp/browser/Item');
+      await waitFor(() => expect(held).not.toHaveLength(0));
+      const requestedBefore = [...held];
+      navigate('/apps/App/browser/Item');
+      await waitFor(() => getByText(rows[0].name));
+      navigate('/apps/SecondApp/browser/Item');
+      await waitFor(() =>
+        expect(held.filter(release => release.isSecondApp).length).toBeGreaterThan(requestedBefore.length)
+      );
+
+      requestedBefore.forEach(release => release());
       await new Promise(resolve => setTimeout(resolve, 50));
 
       getByText(counting);

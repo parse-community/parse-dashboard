@@ -147,6 +147,7 @@ class Browser extends DashboardView {
     this.noteTimeout = null;
     this.currentQuery = null;
     this.lastRelationRequest = 0;
+    this.lastCountRequest = 0;
     this.filterPreferencesManager = null;
     const limit = window.localStorage?.getItem('browserLimit');
 
@@ -407,7 +408,8 @@ class Browser extends DashboardView {
     if (nextProps.params.appId !== this.props.params.appId) {
       this.removeLocation();
       this.addLocation(nextProps);
-      // The permissions of the previous app don't apply, and its classes may still be counted
+      // The permissions of the previous app don't apply, and neither do the counts that are still requested
+      this.lastCountRequest++;
       this.setState({ clp: {}, computingClassCounts: false });
     }
     if (
@@ -1165,13 +1167,14 @@ class Browser extends DashboardView {
     }
     if (this.state.computingClassCounts === false && classes) {
       this.setState({ computingClassCounts: true });
+      const request = ++this.lastCountRequest;
 
       const promises = [];
       for (const parseClass of classes) {
         const [className] = parseClass;
         const promise = app.getClassCount(className).then(count => {
           // Another app can be opened while the classes are counted
-          if (app !== this.context) {
+          if (request !== this.lastCountRequest) {
             return;
           }
           this.setState(prevState => ({
@@ -1192,7 +1195,7 @@ class Browser extends DashboardView {
         // future count updates (permanent deadlock).
         console.error('Failed to fetch class counts', error);
       } finally {
-        if (app === this.context) {
+        if (request === this.lastCountRequest) {
           this.setState({ computingClassCounts: false });
         }
       }
