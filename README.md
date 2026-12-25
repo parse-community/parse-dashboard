@@ -649,7 +649,7 @@ api.start().then(function () {
 });
 ```
 
-Add other routes, such as a catch-all or 404 handler, inside the same callback after Parse Server is mounted. A handler that is added earlier answers the requests to `/parse`, and the dashboard then shows the app as not reachable.
+Add other routes, such as a catch-all or 404 handler, inside the same callback after both are mounted. A handler that is added earlier answers the requests to `/parse`, and the dashboard then shows the app as not reachable.
 
 ## Browser Control API (Development Only)
 
