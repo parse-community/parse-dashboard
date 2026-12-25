@@ -1,3 +1,10 @@
+## [10.0.1-alpha.36](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.35...10.0.1-alpha.36) (2026-12-25)
+
+
+### Bug Fixes
+
+* Changing the locale of a localized push message drops other locales ([#3606](https://github.com/parse-community/parse-dashboard/issues/3606)) ([86a199d](https://github.com/parse-community/parse-dashboard/commit/86a199d99f12f31d8ac113933a0a68fcc3e93fc9))
+
 ## [10.0.1-alpha.35](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.34...10.0.1-alpha.35) (2026-12-24)
 
 
