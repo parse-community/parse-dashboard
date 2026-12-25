@@ -29,7 +29,7 @@ export default function generateCurl(app, method, path, body, options) {
     headers.push([`-H "X-Parse-Session-Token: ${options.sessionToken}" \\`]);
   }
 
-  const _body = escapeValueForCURL(body);
+  const _body = body === null || body === undefined ? '' : escapeValueForCURL(body);
 
   let request = 'curl -X ' + method + ' \\\n' + headers.join('\n') + '\n';
   if (_body && _body.length) {
