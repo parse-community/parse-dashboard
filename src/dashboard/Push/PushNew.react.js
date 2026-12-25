@@ -763,7 +763,7 @@ class PushNew extends DashboardView {
                         value,
                       };
 
-                      availableLocales.splice(availableLocales.indexOf(locale));
+                      availableLocales.splice(availableLocales.indexOf(locale), 1);
                       availableLocales.unshift(prevLocale);
                       setField(`translation[${prevLocale}]`, null);
 
