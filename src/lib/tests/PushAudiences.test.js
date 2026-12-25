@@ -1183,6 +1183,88 @@ describe('Send a push', () => {
 
       expect((await sendPush('Hello')).data).toEqual({ alert: 'Hello' });
     });
+
+    it('accepts no localized message with only spaces', async () => {
+      await addLocalizedMessage('Hallo');
+      await addAnotherLocalizedMessage('  ');
+      enterMessage('Hello');
+
+      await waitFor(() => expect(getFooter()).toBe('Your message for fr locale can’t be empty.'));
+    });
+
+    // Changes the text of the first localized message
+    const enterLocalizedText = text =>
+      enterText(document.querySelector('textarea[placeholder="Type your localized message\u2026"]'), text);
+
+    it('sends no push without the text of a localized message after the form is reset', async () => {
+      await addLocalizedMessage('Hallo');
+      await click('Cancel');
+      await waitFor(() => expect(getLocalizedMessages()).toEqual([]));
+      toggleLocalization();
+      await waitFor(() => expect(getLocalizedMessages()).toEqual([['de', '']]));
+      enterMessage('Hello');
+
+      await waitFor(() => expect(getFooter()).toBe('Your message for de locale can’t be empty.'));
+      await click('Send push');
+      enterLocalizedText('Hallo');
+      expect((await sendPush('Hello again')).data).toEqual({ alert: 'Hello again', 'alert-de': 'Hallo' });
+      expect(pushes).toHaveLength(1);
+    });
+
+    it('sends the localized message that the form shows after its text is edited while a push is sent', async () => {
+      await addLocalizedMessage('Hallo');
+      const heldPushes = hold('push');
+      await sendPush('Hello');
+
+      enterLocalizedText('');
+      delete held.push;
+      heldPushes.forEach(release => release());
+      await waitFor(() => getByText('Sent!'));
+
+      expect(getLocalizedMessages()).toEqual([['de', 'Hallo']]);
+      expect((await sendPush('Hello again')).data).toEqual({ alert: 'Hello again', 'alert-de': 'Hallo' });
+    });
+
+    // Chooses the next locale of the first localized message with the keyboard
+    async function chooseNextLocale() {
+      const dropdown = document.querySelector('[role="combobox"]');
+      for (const key of ['Enter', 'ArrowDown', 'Enter']) {
+        dropdown.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+        await new Promise(resolve => setTimeout(resolve));
+      }
+    }
+
+    it.each([
+      ['moved to another locale', chooseNextLocale, [['fr', 'Hallo']]],
+      ['removed', () => click('REMOVE'), []],
+      ['added', () => click('Add a Localization'), [['de', 'Hallo'], ['fr', '']]],
+    ])('changes no localized message if one is %s while a push is sent', async (_, change, messages) => {
+      await addLocalizedMessage('Hallo');
+      const heldPushes = hold('push');
+      await sendPush('Hello');
+
+      await change();
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      expect(getLocalizedMessages()).toEqual([['de', 'Hallo']]);
+      // The same change is possible once the push is sent
+      delete held.push;
+      heldPushes.forEach(release => release());
+      await waitFor(() => getByText('Sent!'));
+      await change();
+      await waitFor(() => expect(getLocalizedMessages()).toEqual(messages));
+    });
+
+    it('removes a localized message after the server refuses a push', async () => {
+      pushError = new Parse.Error(Parse.Error.PUSH_MISCONFIGURED, 'Missing push configuration');
+      await addLocalizedMessage('Hallo');
+      await sendPush('Hello');
+      await waitFor(() => expect(getFooter()).toBe('Missing push configuration'));
+
+      await click('REMOVE');
+
+      await waitFor(() => expect(getLocalizedMessages()).toEqual([]));
+    });
   });
 
   it('keeps the dialog open while an audience is saved, and saves it once', async () => {

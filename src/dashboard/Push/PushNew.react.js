@@ -75,6 +75,7 @@ const LocalizedMessageField = ({
   currentLocaleOption,
   data,
   deviceCount,
+  disabled,
 }) => {
   const deviceCountSegment = pluralize(deviceCount, 'device');
   return (
@@ -84,6 +85,7 @@ const LocalizedMessageField = ({
         <button
           type="button"
           className={styles.localeRemoveButton}
+          disabled={disabled}
           onClick={onClickRemove.bind(undefined, id, currentLocaleOption)}
         >
           REMOVE
@@ -100,7 +102,7 @@ const LocalizedMessageField = ({
             monospace={monospace}
             placeholder={monospace ? '{\n  \u2026\n}' : 'Type your localized message\u2026'}
             value={data}
-            onChange={onChangeValue.bind(undefined, id, currentLocaleOption)}
+            onChange={onChangeValue}
           />
         }
       />
@@ -122,6 +124,7 @@ const LocalizedMessageField = ({
         input={
           <Dropdown
             value={currentLocaleOption}
+            disabled={disabled}
             onChange={nextLocaleOption =>
               onChangeLocale.call(undefined, id, nextLocaleOption, data, currentLocaleOption)
             }
@@ -674,7 +677,7 @@ class PushNew extends DashboardView {
     ];
   }
 
-  renderForm({ fields, setField }) {
+  renderForm({ fields, setField, isSaving }) {
     const multiMessage = fields.exp_enable && fields.exp_type === 'message';
 
     const classes = this.props.schema.data.get('classes');
@@ -724,6 +727,8 @@ class PushNew extends DashboardView {
                 return (
                   <LocalizedMessageField
                     id={i}
+                    // The form ignores changes while a push is sent
+                    disabled={isSaving}
                     currentLocaleOption={message.locale}
                     localeOptions={[message.locale].concat(this.state.availableLocales).sort()}
                     // The form has the message that is sent
@@ -744,24 +749,11 @@ class PushNew extends DashboardView {
                         JSON.stringify(this.getAudienceQuery(fields.audience_id))
                       ]?.[message.locale]
                     }
-                    onChangeValue={(id, locale, value) => {
-                      const localizedMessages = this.state.localizedMessages;
-                      localizedMessages[id] = {
-                        locale,
-                        value,
-                      };
-                      this.setState({
-                        localizedMessages,
-                      });
-                      setField(`translation[${locale}]`, value);
-                    }}
+                    onChangeValue={setField.bind(null, `translation[${message.locale}]`)}
                     onChangeLocale={(id, locale, value, prevLocale) => {
                       const localizedMessages = this.state.localizedMessages;
                       const availableLocales = this.state.availableLocales;
-                      localizedMessages[id] = {
-                        locale,
-                        value,
-                      };
+                      localizedMessages[id] = { locale };
 
                       availableLocales.splice(availableLocales.indexOf(locale), 1);
                       availableLocales.unshift(prevLocale);
@@ -791,7 +783,7 @@ class PushNew extends DashboardView {
             ) : !this.state.loadingLocale && this.state.availableLocales.length === 0 ? null : (
               <Button
                 progress={this.state.loadingLocale}
-                disabled={this.state.availableLocales.length === 0}
+                disabled={isSaving || this.state.availableLocales.length === 0}
                 value={this.state.loadingLocale ? 'Loading locales...' : 'Add a Localization'}
                 onClick={() => {
                   const currentLocale = this.state.availableLocales[0];
@@ -978,9 +970,9 @@ class PushNew extends DashboardView {
 
       // localized message is empty
       if (changes.translation_enable) {
-        this.state.localizedMessages.forEach(message => {
-          if (!message.value || message.value.trim() === '') {
-            emptyInputMessages.push(`message for ${message.locale} locale`);
+        this.state.localizedMessages.forEach(({ locale }) => {
+          if (!changes[`translation[${locale}]`]?.trim()) {
+            emptyInputMessages.push(`message for ${locale} locale`);
           }
         });
       }
