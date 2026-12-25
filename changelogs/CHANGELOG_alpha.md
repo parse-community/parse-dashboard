@@ -1,3 +1,10 @@
+## [10.0.1-alpha.37](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.36...10.0.1-alpha.37) (2026-12-25)
+
+
+### Bug Fixes
+
+* Localized push messages can get lost without a warning ([#3609](https://github.com/parse-community/parse-dashboard/issues/3609)) ([4cd7996](https://github.com/parse-community/parse-dashboard/commit/4cd79965b44577585597f936192fd3f071194ea1))
+
 ## [10.0.1-alpha.36](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.35...10.0.1-alpha.36) (2026-12-25)
 
 
