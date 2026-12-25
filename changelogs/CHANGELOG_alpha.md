@@ -1,3 +1,10 @@
+## [10.0.2-alpha.1](https://github.com/parse-community/parse-dashboard/compare/10.0.1...10.0.2-alpha.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* CLP dialog ignores a clicked suggestion and adds a user field twice ([#3613](https://github.com/parse-community/parse-dashboard/issues/3613)) ([a8b235d](https://github.com/parse-community/parse-dashboard/commit/a8b235db3226481cfa96d74f274b638bda7cedf9))
+
 ## [10.0.1-alpha.38](https://github.com/parse-community/parse-dashboard/compare/10.0.1-alpha.37...10.0.1-alpha.38) (2026-12-25)
 
 
