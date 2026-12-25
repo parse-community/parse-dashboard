@@ -16,7 +16,8 @@ export default function subscribeTo(name, prop) {
 
     function SubscribedComponent(props) {
       const currentApp = React.useContext(CurrentApp);
-      const [data, setData] = React.useState(() => store.getData(currentApp));
+      // Only renders the component again, as the store also reports results of other apps
+      const [, setData] = React.useState(() => store.getData(currentApp));
 
       React.useEffect(() => {
         // Update data when currentApp changes
@@ -43,7 +44,8 @@ export default function subscribeTo(name, prop) {
 
       const extras = {
         [prop]: {
-          data,
+          // Always the data of the current app, which the state doesn't have yet when another app is opened
+          data: store.getData(currentApp),
           dispatch,
         },
       };
