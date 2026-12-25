@@ -68,6 +68,7 @@ const isValidJSON = input => {
 const LocalizedMessageField = ({
   monospace,
   id,
+  disabled,
   onChangeValue,
   onChangeLocale,
   onClickRemove,
@@ -83,6 +84,7 @@ const LocalizedMessageField = ({
         <span>Localized message</span>
         <button
           type="button"
+          disabled={disabled}
           className={styles.localeRemoveButton}
           onClick={onClickRemove.bind(undefined, id, currentLocaleOption)}
         >
@@ -98,6 +100,7 @@ const LocalizedMessageField = ({
             multiline={true}
             height={200}
             monospace={monospace}
+            disabled={disabled}
             placeholder={monospace ? '{\n  \u2026\n}' : 'Type your localized message\u2026'}
             value={data}
             onChange={onChangeValue.bind(undefined, id, currentLocaleOption)}
@@ -122,6 +125,7 @@ const LocalizedMessageField = ({
         input={
           <Dropdown
             value={currentLocaleOption}
+            disabled={disabled}
             onChange={nextLocaleOption =>
               onChangeLocale.call(undefined, id, nextLocaleOption, data, currentLocaleOption)
             }
@@ -161,6 +165,7 @@ class PushNew extends DashboardView {
       audienceSizeSuggestion: null,
       recipientCount: null,
       isLocalizationAvailable: false,
+      isSending: false,
       localizedMessages: [],
       locales: [],
       availableLocales: [],
@@ -291,7 +296,11 @@ class PushNew extends DashboardView {
       body.audience_id = audience_id;
     }
 
-    return Parse.Push.send(body, { useMasterKey: true });
+    this.setState({ isSending: true });
+
+    return Parse.Push.send(body, { useMasterKey: true }).finally(() => {
+      this.setState({ isSending: false });
+    });
   }
 
   renderExperimentContent(fields, setField) {
@@ -675,6 +684,7 @@ class PushNew extends DashboardView {
   }
 
   renderForm({ fields, setField }) {
+    const isSending = this.state.isSending;
     const multiMessage = fields.exp_enable && fields.exp_type === 'message';
 
     const classes = this.props.schema.data.get('classes');
@@ -724,15 +734,18 @@ class PushNew extends DashboardView {
                 return (
                   <LocalizedMessageField
                     id={i}
+                    disabled={isSending}
                     currentLocaleOption={message.locale}
                     localeOptions={[message.locale].concat(this.state.availableLocales).sort()}
                     // The form has the message that is sent
                     data={fields[`translation[${message.locale}]`] ?? ''}
                     onClickRemove={(id, currentLocaleOption) => {
-                      const localizedMessages = this.state.localizedMessages;
-                      const availableLocales = this.state.availableLocales;
+                      if (isSending) {
+                        return;
+                      }
+                      const localizedMessages = [...this.state.localizedMessages];
+                      const availableLocales = [...this.state.availableLocales, currentLocaleOption];
                       localizedMessages.splice(id, 1);
-                      availableLocales.unshift(currentLocaleOption);
                       this.setState({
                         localizedMessages,
                         availableLocales: availableLocales.sort(),
@@ -745,33 +758,27 @@ class PushNew extends DashboardView {
                       ]?.[message.locale]
                     }
                     onChangeValue={(id, locale, value) => {
-                      const localizedMessages = this.state.localizedMessages;
-                      localizedMessages[id] = {
-                        locale,
-                        value,
-                      };
-                      this.setState({
-                        localizedMessages,
-                      });
                       setField(`translation[${locale}]`, value);
                     }}
                     onChangeLocale={(id, locale, value, prevLocale) => {
-                      const localizedMessages = this.state.localizedMessages;
-                      const availableLocales = this.state.availableLocales;
+                      if (isSending) {
+                        return;
+                      }
+                      const localizedMessages = [...this.state.localizedMessages];
                       localizedMessages[id] = {
                         locale,
-                        value,
                       };
+                      const availableLocales = this.state.availableLocales
+                        .filter(availableLocale => availableLocale !== locale)
+                        .concat(prevLocale)
+                        .sort();
 
-                      availableLocales.splice(availableLocales.indexOf(locale), 1);
-                      availableLocales.unshift(prevLocale);
                       setField(`translation[${prevLocale}]`, null);
-
                       this.fetchLocaleDeviceCounts(fields.audience_id, localizedMessages);
 
                       this.setState({
                         localizedMessages,
-                        availableLocales: availableLocales.sort(),
+                        availableLocales,
                       });
                       setField(`translation[${locale}]`, value);
                     }}
@@ -791,9 +798,12 @@ class PushNew extends DashboardView {
             ) : !this.state.loadingLocale && this.state.availableLocales.length === 0 ? null : (
               <Button
                 progress={this.state.loadingLocale}
-                disabled={this.state.availableLocales.length === 0}
+                disabled={this.state.availableLocales.length === 0 || isSending}
                 value={this.state.loadingLocale ? 'Loading locales...' : 'Add a Localization'}
                 onClick={() => {
+                  if (isSending) {
+                    return;
+                  }
                   const currentLocale = this.state.availableLocales[0];
                   this.setState(
                     {
@@ -978,9 +988,10 @@ class PushNew extends DashboardView {
 
       // localized message is empty
       if (changes.translation_enable) {
-        this.state.localizedMessages.forEach(message => {
-          if (!message.value || message.value.trim() === '') {
-            emptyInputMessages.push(`message for ${message.locale} locale`);
+        this.state.localizedMessages.forEach(({ locale }) => {
+          const message = changes[`translation[${locale}]`];
+          if (!message || message.trim() === '') {
+            emptyInputMessages.push(`message for ${locale} locale`);
           }
         });
       }
