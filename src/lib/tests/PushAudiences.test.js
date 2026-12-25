@@ -1160,6 +1160,19 @@ describe('Send a push', () => {
       await waitFor(() => expect(getLocalizedMessages()).toEqual([['de', '']]));
     });
 
+    it('keeps the other locales available after the locale of a message is changed', async () => {
+      app.supportedPushLocales = ['de', 'es', 'fr', 'it'];
+      await addLocalizedMessage('Hallo');
+      const localeField = getByText('Which locale are you targeting?').closest('.field');
+
+      await select(localeField, 'fr');
+
+      await waitFor(() => expect(getLocalizedMessages()).toEqual([['fr', 'Hallo']]));
+      dispatchMouseEvent(localeField.querySelector('[role="combobox"]'), 'click');
+      const locales = (await waitFor(getOptions)).map(({ textContent }) => textContent);
+      expect(locales).toEqual(['de', 'es', 'fr', 'it']);
+    });
+
     it.each([
       ['removed', () => click('REMOVE')],
       ['turned off', toggleLocalization],
