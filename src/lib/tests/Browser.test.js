@@ -29,6 +29,12 @@ jest.mock('react-dnd', () => ({
 jest.mock('react-dnd-html5-backend', () => ({ HTML5Backend: {} }));
 // The test setup only reads class names that come right before a `{`, which these don't
 jest.mock('../../components/ScrollHint/ScrollHint.scss', () => ({ scrollHint: 'scrollHint', active: 'active' }));
+// jsdom does not implement innerText, with which the text of a clicked suggestion is read
+Object.defineProperty(window.HTMLElement.prototype, 'innerText', {
+  get() {
+    return this.textContent;
+  },
+});
 
 const copy = require('copy-to-clipboard');
 const Browser = require('../../dashboard/Data/Browser/Browser.react').default;
@@ -427,6 +433,86 @@ describe('Data browser', () => {
       expect([...document.querySelectorAll('.suggestions li')].map(({ textContent }) => textContent)).toEqual(
         suggestions
       );
+    });
+
+    // Opens the dialog and clicks a suggestion of its field to add a row, and returns that field
+    async function clickSuggestion(dialog, text) {
+      await click('Security');
+      await click(dialog);
+      const input = await waitFor(() => getByText(`Edit ${dialog}`) && document.querySelector('input[role="combobox"]'));
+      input.focus();
+      const suggestion = await waitFor(() => {
+        const item = [...document.querySelectorAll('.suggestions li')].find(({ textContent }) => textContent === text);
+        if (!item) {
+          throw new Error(`No suggestion ${text}`);
+        }
+        return item;
+      });
+      dispatchMouseEvent(suggestion, 'mousedown');
+      dispatchMouseEvent(suggestion, 'click');
+      return input;
+    }
+
+    const userFieldHint = 'Only users pointed to by this field';
+
+    it.each([
+      ['Class Level Permissions', 'author', userFieldHint, 'Save CLP', permissions => permissions.get.pointerFields, ['author']],
+      ['Protected Fields', 'userField:author', userFieldHint, 'Save', permissions => permissions.protectedFields['userField:author'], []],
+      ['Protected Fields', 'authenticated', 'Applies to any logged user', 'Save', permissions => permissions.protectedFields.authenticated, []],
+    ])(
+      'adds a row in the dialog %s when the suggestion %s is clicked',
+      async (dialog, suggestion, hint, save, getSaved, saved) => {
+        await renderBrowser();
+
+        const input = await clickSuggestion(dialog, suggestion);
+
+        await waitFor(() => getByText(hint));
+        expect(input.value).toBe('');
+        await click(save);
+        await waitFor(() => expect(getSaved(schemas.Item.classLevelPermissions)).toEqual(saved));
+      }
+    );
+
+    it.each(['Class Level Permissions', 'Protected Fields'])(
+      'only completes the text for the suggested prefix that is clicked in the dialog %s',
+      async dialog => {
+        await renderBrowser();
+
+        const input = await clickSuggestion(dialog, 'role:');
+
+        await waitFor(() => expect(input.value).toBe('role:'));
+        // A role without a name is not looked up
+        const { calls } = Parse.CoreManager.getRESTController().request.mock;
+        expect(calls.filter(([, path]) => path === 'classes/_Role')).toEqual([]);
+      }
+    );
+
+    describe('a user field that has a row in the dialog Class Level Permissions', () => {
+      let input;
+
+      beforeEach(async () => {
+        schemas.Item.classLevelPermissions.get.pointerFields = ['author'];
+        await renderBrowser();
+        await openPermissions();
+        input = document.querySelector('input[role="combobox"]');
+        input.focus();
+        await waitFor(() => expect(document.querySelectorAll('.suggestions li').length).toBeGreaterThan(0));
+      });
+
+      it('is not suggested again', () => {
+        expect([...document.querySelectorAll('.suggestions li')].map(({ textContent }) => textContent)).toEqual([
+          'role:',
+        ]);
+      });
+
+      it('is not added again when it is entered', async () => {
+        enterText(input, 'author');
+        await waitFor(() => expect(input.value).toBe('author'));
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true }));
+
+        await waitFor(() => getByText('You already have a row for this object'));
+        expect([...document.querySelectorAll('p')].filter(({ textContent }) => textContent === userFieldHint)).toHaveLength(1);
+      });
     });
 
     it('shows the error if the fields can not be saved, and keeps the saved fields', async () => {

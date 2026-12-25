@@ -144,7 +144,7 @@ export default class Autocomplete extends Component {
         label,
       },
       () => {
-        this.props.onClick && this.props.onClick(e);
+        this.props.onClick && this.props.onClick(userInput);
       }
     );
   }
@@ -391,6 +391,7 @@ Autocomplete.propTypes = {
   suggestionsStyle: PropTypes.object.describe('Styling for the suggestions dropdown.'),
   onChange: PropTypes.func.describe('Callback triggered when input fiield is changed'),
   onSubmit: PropTypes.func.describe('Callback triggered when "enter" key pressed'),
+  onClick: PropTypes.func.describe('Callback triggered when a suggestion is clicked, with its text'),
   placeholder: PropTypes.string.describe('Placeholder text'),
   buildSuggestions: PropTypes.func.describe(
     'Function receiving current input as an argument and should return an array to be rendered as suggestions'
