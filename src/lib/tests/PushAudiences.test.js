@@ -1183,6 +1183,51 @@ describe('Send a push', () => {
 
       expect((await sendPush('Hello')).data).toEqual({ alert: 'Hello' });
     });
+
+    it('asks for the text of a localized message that is empty after cancel', async () => {
+      await addLocalizedMessage('Hallo');
+      await click('Cancel');
+      enterMessage('Hello');
+
+      toggleLocalization();
+
+      await waitFor(() => expect(getLocalizedMessages()).toEqual([['de', '']]));
+      expect(getFooter()).toContain('message for de locale');
+    });
+
+    it('does not change the locale of a localized message while a push is sent', async () => {
+      await addLocalizedMessage('Hallo');
+      enterMessage('Hello');
+      const heldPush = hold('push');
+      await click('Send push');
+      await waitFor(() => expect(heldPush).toHaveLength(1));
+
+      const localeField = getByText('Which locale are you targeting?').closest('.field');
+      dispatchMouseEvent(localeField.querySelector('[role="combobox"]'), 'click');
+      await new Promise(resolve => setTimeout(resolve, 50));
+      const fr = [...document.querySelectorAll('[role="option"]')].find(
+        ({ textContent }) => textContent === 'fr'
+      );
+      if (fr) {
+        dispatchMouseEvent(fr, 'click');
+      }
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      expect(getLocalizedMessages()).toEqual([['de', 'Hallo']]);
+    });
+
+    it('does not remove a localized message while a push is sent', async () => {
+      await addLocalizedMessage('Hallo');
+      enterMessage('Hello');
+      const heldPush = hold('push');
+      await click('Send push');
+      await waitFor(() => expect(heldPush).toHaveLength(1));
+
+      dispatchMouseEvent(document.querySelector('.localeRemoveButton'), 'click');
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      expect(getLocalizedMessages()).toEqual([['de', 'Hallo']]);
+    });
   });
 
   it('keeps the dialog open while an audience is saved, and saves it once', async () => {
