@@ -1,3 +1,10 @@
+## [10.0.2-alpha.3](https://github.com/parse-community/parse-dashboard/compare/10.0.2-alpha.2...10.0.2-alpha.3) (2026-12-26)
+
+
+### Bug Fixes
+
+* Classes `_User` and `_Installation` show no row count and can't be paged ([#3621](https://github.com/parse-community/parse-dashboard/issues/3621)) ([3f767a6](https://github.com/parse-community/parse-dashboard/commit/3f767a61bec224e7e36f35a8e608ea9974cc3bdb))
+
 ## [10.0.2-alpha.2](https://github.com/parse-community/parse-dashboard/compare/10.0.2-alpha.1...10.0.2-alpha.2) (2026-12-26)
 
 
