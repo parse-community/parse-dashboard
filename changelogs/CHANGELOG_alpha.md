@@ -1,3 +1,10 @@
+## [10.0.2-alpha.2](https://github.com/parse-community/parse-dashboard/compare/10.0.2-alpha.1...10.0.2-alpha.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* Dashboard shows data of the previous app after switching apps ([#3619](https://github.com/parse-community/parse-dashboard/issues/3619)) ([8501d28](https://github.com/parse-community/parse-dashboard/commit/8501d28b410bde75d76071067eccb6b1a9b263ae))
+
 ## [10.0.2-alpha.1](https://github.com/parse-community/parse-dashboard/compare/10.0.1...10.0.2-alpha.1) (2026-12-25)
 
 
