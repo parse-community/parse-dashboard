@@ -1681,6 +1681,13 @@ describe('Data browser', () => {
       expect(getFooter()).toBe(`${counting} objects|per page|Objects 11 to 20Pageof ${counting}|⬅︎⮕`);
     });
 
+    it('ends the range at the last row of a page that is not full', async () => {
+      showPage('?skip=20&limit=10');
+      await waitFor(() => getByText(rows[20].name));
+
+      expect(getFooter()).toBe(`${counting} objects|per page|Objects 21 to ${rows.length}Pageof ${counting}|⬅︎⮕`);
+    });
+
     it('opens the next page', async () => {
       showPage('?limit=10');
       await waitFor(() => getByText(rows[0].name));

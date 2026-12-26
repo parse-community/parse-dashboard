@@ -3240,6 +3240,7 @@ class Browser extends DashboardView {
                 });
               }}
               count={count}
+              rows={this.state.data?.length}
               unknownCount={this.getUnknownCount(className)}
               limit={this.state.limit}
               setLimit={limit => {

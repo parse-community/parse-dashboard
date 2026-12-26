@@ -68,8 +68,10 @@ class BrowserFooter extends React.Component {
   };
 
   render() {
-    const { skip, count, limit, unknownCount, selectedCellsCount, selectedData } = this.props;
+    const { skip, count, limit, rows, unknownCount, selectedCellsCount, selectedData } = this.props;
     const totalPages = Math.ceil(count / limit);
+    // Without a count, the page ends at its last row, or at the page size while the rows are loading
+    const end = Math.min(count ?? skip + (rows ?? limit), skip + limit);
 
     return (
       <div className={styles.footer}>
@@ -84,7 +86,7 @@ class BrowserFooter extends React.Component {
         </select>
         <span>per page</span>
         <span style={{ color: 'lightgray' }}>|</span>
-        <span>Objects {(skip + 1).toLocaleString()} to {Math.min(count ?? Infinity, skip + limit).toLocaleString()}</span>
+        <span>Objects {(skip + 1).toLocaleString()} to {end.toLocaleString()}</span>
         {selectedCellsCount > 0 && (
           <>
             <span style={{ color: 'lightgray' }}>|</span>
