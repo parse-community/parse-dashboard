@@ -408,9 +408,9 @@ class Browser extends DashboardView {
     if (nextProps.params.appId !== this.props.params.appId) {
       this.removeLocation();
       this.addLocation(nextProps);
-      // The permissions of the previous app don't apply, and neither do the counts that are still requested
+      // The permissions and row counts of the previous app don't apply, and neither do the counts that are still requested
       this.lastCountRequest++;
-      this.setState({ clp: {}, computingClassCounts: false });
+      this.setState({ clp: {}, counts: {}, computingClassCounts: false });
     }
     if (
       this.props.params.appId !== nextProps.params.appId ||
@@ -421,7 +421,7 @@ class Browser extends DashboardView {
     ) {
       if (this.props.params.appId !== nextProps.params.appId || !this.props.params.className) {
         // The objects of the previous app must not stay, because they could be changed or deleted
-        this.setState({ counts: {}, relation: null, data: null });
+        this.setState({ relation: null, data: null });
         Parse.Object._clearAllState();
 
         nextProps.schema
