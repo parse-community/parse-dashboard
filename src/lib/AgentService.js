@@ -51,7 +51,7 @@ export default class AgentService {
         requestBody.permissions = permissions;
       }
 
-      const response = await post(`/apps/${appSlug}/agent`, requestBody);
+      const response = await post(`/apps/${encodeURIComponent(appSlug)}/agent`, requestBody);
 
       if (response.error) {
         throw new Error(response.error);

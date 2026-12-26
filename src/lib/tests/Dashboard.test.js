@@ -11,8 +11,9 @@
 import './polyfillTextEncoder';
 import React from 'react';
 import { createRoot } from 'react-dom/client';
+import Parse from 'parse';
 import * as AJAX from '../AJAX';
-import { getByText, waitFor } from './domHelpers';
+import { click, enterText, getByText, waitFor } from './domHelpers';
 
 // Jest can't load these ESM-only packages, which the data browser imports
 jest.mock('react-dnd', () => ({
@@ -23,12 +24,115 @@ jest.mock('react-dnd', () => ({
 jest.mock('react-dnd-html5-backend', () => ({ HTML5Backend: {} }));
 
 const Dashboard = require('../../dashboard/Dashboard').default;
+const AppsManager = require('../AppsManager').default;
 
 let container;
 let root;
+// The apps of the dashboard config
+let apps;
+let appCount = 0;
+// The names of the classes on the server of every app
+let classNames;
+// Errors that are thrown while the dashboard renders or in event listeners
+let errors;
+
+function handleError(event) {
+  event.preventDefault();
+  errors.push(event.error.message);
+}
+
+// The schema of an app is kept between tests, so that every app needs its own ID
+function createApp(appName, options) {
+  return {
+    appName,
+    appId: `dashboardApp${appCount++}`,
+    masterKey: 'masterKey',
+    serverURL: 'http://localhost/parse',
+    supportedPushLocales: [],
+    ...options,
+  };
+}
+
+const getSchema = className => ({
+  className,
+  fields: { objectId: { type: 'String' }, name: { type: 'String' } },
+  classLevelPermissions: {},
+});
+
+// The Parse Server of every app: its class Item has one row, which is named after the app
+async function request(method, path, data) {
+  const appId = Parse.applicationId;
+  await new Promise(resolve => setTimeout(resolve));
+  if (path === 'serverInfo') {
+    const schemas = { addField: true, removeField: true, addClass: true, removeClass: true };
+    return { features: { schemas }, parseServerVersion: '9.11.0' };
+  }
+  const [route, className] = path.split('/');
+  if (route === 'schemas' && method === 'GET') {
+    return { results: classNames.map(getSchema) };
+  }
+  if (route === 'schemas' && method === 'POST') {
+    // A class is created after the dashboard has rendered again, as on a real server
+    await new Promise(resolve => setTimeout(resolve, 50));
+    classNames.push(className);
+    return getSchema(className);
+  }
+  if (route === 'classes' && method === 'GET') {
+    const results = className === 'Item' ? [{ objectId: 'idA', name: getRowName(appId) }] : [];
+    return data.count ? { results: [], count: results.length } : { results };
+  }
+  if (route === 'config' && method === 'GET') {
+    return { params: {}, masterKeyOnly: {} };
+  }
+  if (route === 'functions') {
+    // The Cloud Function of a view answers with a link to the class Item
+    return { result: [{ page: { __type: 'Link', url: 'browser/Item', isRelativeUrl: true, text: linkText } }] };
+  }
+  throw new Error(`Unexpected request ${method} ${path}`);
+}
+
+const getRowName = appId => `Row of ${appId}`;
+const linkText = 'Items';
+
+// An address without its escapes
+const unescapeAddress = ({ pathname, search, hash }) => decodeURIComponent(pathname) + search + hash;
+const getAddress = () => unescapeAddress(window.location);
+
+// Waits for an element with the text, unless the dashboard fails before
+function waitForText(text) {
+  return waitFor(() => {
+    expect(errors).toEqual([]);
+    return getByText(text);
+  });
+}
+
+function showDashboard(path) {
+  window.history.replaceState(null, '', path);
+  root.render(<Dashboard path="/" />);
+}
 
 beforeEach(() => {
-  jest.spyOn(AJAX, 'get').mockResolvedValue({ apps: [] });
+  apps = [];
+  classNames = ['Item'];
+  errors = [];
+  window.addEventListener('error', handleError);
+  jest.spyOn(AJAX, 'get').mockImplementation(async () => ({ apps }));
+  jest.spyOn(AJAX, 'abortableGet').mockReturnValue({ promise: Promise.resolve({}) });
+  jest.spyOn(Parse.CoreManager.getRESTController(), 'request').mockImplementation(request);
+  window.fetch = jest.fn().mockResolvedValue({ headers: new Headers() });
+  // jsdom does not implement scrolling and this observer
+  window.IntersectionObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+  window.HTMLElement.prototype.scrollIntoView = jest.fn();
+  // jsdom has no canvas either, with which a view measures the width of its columns
+  window.HTMLCanvasElement.prototype.getContext = () => ({ measureText: text => ({ width: text.length }) });
+  // The page of the dashboard resolves relative links against its mount path
+  document.head.appendChild(Object.assign(document.createElement('base'), { href: '/' }));
+  // React warns about the legacy lifecycle methods of the components
+  jest.spyOn(console, 'warn').mockImplementation(() => {});
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
@@ -37,6 +141,12 @@ beforeEach(() => {
 afterEach(() => {
   root.unmount();
   container.remove();
+  document.querySelector('base').remove();
+  window.removeEventListener('error', handleError);
+  // The apps of the dashboard are kept in a module
+  AppsManager.apps().length = 0;
+  window.localStorage.clear();
+  window.history.replaceState(null, '', '/');
   jest.restoreAllMocks();
 });
 
@@ -47,5 +157,78 @@ describe('Dashboard', () => {
     root.render(<Dashboard path="/" />);
 
     await waitFor(() => getByText('Oh no, we can\'t find that page!'));
+  });
+
+  describe('an app with special characters in its name', () => {
+    // An apostrophe, which HTML escapes, and characters that end the path of a URL or are decoded in it
+    const name = 'Tom\'s 50%20 off? A&B #1';
+
+    it('opens from the list of apps', async () => {
+      apps = [createApp(name)];
+      showDashboard('/apps');
+
+      await click(name);
+
+      await waitForText(getRowName(apps[0].appId));
+      expect(getAddress()).toBe(`/apps/${name}/browser/Item`);
+    });
+
+    it('opens through the apps menu', async () => {
+      apps = [createApp('Plain'), createApp(name)];
+      showDashboard('/apps/Plain/browser/Item');
+      await waitForText(getRowName(apps[0].appId));
+      // The name of the open app opens the menu
+      await click('Plain');
+
+      await click(name);
+
+      await waitForText(getRowName(apps[1].appId));
+      expect(getAddress()).toBe(`/apps/${name}/browser/Item`);
+    });
+
+    it('is opened by its address', async () => {
+      apps = [createApp(name)];
+
+      showDashboard(`/apps/${encodeURIComponent(name)}`);
+
+      await waitForText(getRowName(apps[0].appId));
+      expect(getAddress()).toBe(`/apps/${name}/browser/Item`);
+    });
+
+    it('shows the dialog for a column of a class that is created with it', async () => {
+      apps = [createApp(name)];
+      showDashboard(`/apps/${encodeURIComponent(name)}/browser/Item`);
+      await waitForText(getRowName(apps[0].appId));
+      await click('Create a class');
+      enterText(await waitFor(() => getByText('Create a new class?') && document.querySelector('[data-modal] input')), 'Created');
+
+      await click('Create & add columns');
+
+      await waitFor(() => expect(classNames).toContain('Created'));
+      await waitForText('Store another type of data in this class.');
+      expect(getAddress()).toBe(`/apps/${name}/browser/Created`);
+    });
+
+    it('is the target of a link in a view', async () => {
+      apps = [createApp(name)];
+      const view = { name: 'Links', cloudFunction: 'links' };
+      window.localStorage.setItem(`ParseDashboard:1:${apps[0].appId}:Views`, JSON.stringify([view]));
+
+      showDashboard(`/apps/${encodeURIComponent(name)}/views/${view.name}`);
+
+      const link = await waitForText(linkText);
+      expect(unescapeAddress(new URL(link.href))).toBe(`/apps/${name}/browser/Item`);
+    });
+
+    it('opens its pages from the sidebar', async () => {
+      apps = [createApp(name)];
+      showDashboard(`/apps/${encodeURIComponent(name)}/browser/Item`);
+      await waitForText(getRowName(apps[0].appId));
+
+      await click('Views');
+
+      await waitForText('Create a view');
+      expect(getAddress()).toBe(`/apps/${name}/views`);
+    });
   });
 });

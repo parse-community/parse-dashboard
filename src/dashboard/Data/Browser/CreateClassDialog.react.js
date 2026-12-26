@@ -79,7 +79,7 @@ class CreateClassDialog extends React.Component {
           const type = this.state.type;
           const className = type === 'Custom' ? this.state.name : type;
           await this.props.onConfirm(className);
-          this.props.navigate(`/apps/${this.props.currentAppSlug}/browser/${className}`);
+          this.props.navigate(`/apps/${encodeURIComponent(this.props.currentAppSlug)}/browser/${className}`);
           this.props.onAddColumn();
         }}
         onConfirm={() => {

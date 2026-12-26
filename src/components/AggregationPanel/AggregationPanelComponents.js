@@ -61,7 +61,7 @@ export const KeyValueElement = ({ item, appName, style, showNote }) => {
   const renderValue = ({ value, url, isRelativeUrl }) => {
     if (url) {
       return (
-        <a href={isRelativeUrl ? `apps/${appName}/${url}` : url} target="_blank" rel="noreferrer">
+        <a href={isRelativeUrl ? `apps/${encodeURIComponent(appName)}/${url}` : url} target="_blank" rel="noreferrer">
           {value}
         </a>
       );

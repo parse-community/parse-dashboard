@@ -7,7 +7,7 @@
  */
 import AppsManager from 'lib/AppsManager';
 import FlowFooter from 'components/FlowFooter/FlowFooter.react';
-import html from 'lib/htmlString';
+import generatePath from 'lib/generatePath';
 import Icon from 'components/Icon/Icon.react';
 import joinWithFinal from 'lib/joinWithFinal';
 import LiveReload from 'components/LiveReload/LiveReload.react';
@@ -67,7 +67,7 @@ const Metric = props => {
 
 const AppCard = ({ app, icon }) => {
   const navigate = useNavigate();
-  const canBrowse = app.serverInfo.error ? null : () => navigate(html`/apps/${app.slug}/browser`);
+  const canBrowse = app.serverInfo.error ? null : () => navigate(generatePath(app, 'browser'));
   const versionMessage = app.serverInfo.error ? (
     <div className={styles.serverVersion}>
       Server not reachable: <span className={styles.ago}>{app.serverInfo.error.toString()}</span>
