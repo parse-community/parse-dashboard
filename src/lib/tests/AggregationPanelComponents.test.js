@@ -209,6 +209,6 @@ describe('KeyValueElement', () => {
 
     // The page of the dashboard resolves relative links against its mount path
     const { pathname, search, hash } = new URL(container.querySelector('a').getAttribute('href'), 'http://localhost/');
-    expect(decodeURIComponent(pathname) + search + hash).toBe(`/apps/${appName}/${item.url}`);
+    expect([decodeURIComponent(pathname), search, hash]).toEqual([`/apps/${appName}/${item.url}`, '', '']);
   });
 });

@@ -24,6 +24,6 @@ describe('AgentService', () => {
 
     // The browser resolves the path of a request like the one of a link
     const { pathname, search, hash } = new URL(post.mock.lastCall[0], 'http://localhost');
-    expect(decodeURIComponent(pathname) + search + hash).toBe(`/apps/${appName}/agent`);
+    expect([decodeURIComponent(pathname), search, hash]).toEqual([`/apps/${appName}/agent`, '', '']);
   });
 });

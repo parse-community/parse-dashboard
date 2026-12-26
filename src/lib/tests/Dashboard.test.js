@@ -95,9 +95,11 @@ async function request(method, path, data) {
 const getRowName = appId => `Row of ${appId}`;
 const linkText = 'Items';
 
-// An address without its escapes
-const unescapeAddress = ({ pathname, search, hash }) => decodeURIComponent(pathname) + search + hash;
-const getAddress = () => unescapeAddress(window.location);
+// The path of an address without its escapes; a name in the path must not start a query or a fragment
+function getPath({ pathname, search, hash } = window.location) {
+  expect(search + hash).toBe('');
+  return decodeURIComponent(pathname);
+}
 
 // Waits for an element with the text, unless the dashboard fails before
 function waitForText(text) {
@@ -185,7 +187,7 @@ describe('Dashboard', () => {
       dispatchMouseEvent((await waitForText(name)).closest('li'), 'click');
 
       await waitForText(getRowName(apps[0].appId));
-      expect(getAddress()).toBe(`/apps/${name}/browser/Item`);
+      expect(getPath()).toBe(`/apps/${name}/browser/Item`);
     });
 
     it('opens through the apps menu', async () => {
@@ -198,7 +200,7 @@ describe('Dashboard', () => {
       await click(name);
 
       await waitForText(getRowName(apps[1].appId));
-      expect(getAddress()).toBe(`/apps/${name}/browser/Item`);
+      expect(getPath()).toBe(`/apps/${name}/browser/Item`);
     });
 
     it('is opened by its address', async () => {
@@ -207,7 +209,7 @@ describe('Dashboard', () => {
       showDashboard(`/apps/${encodeURIComponent(name)}`);
 
       await waitForText(getRowName(apps[0].appId));
-      expect(getAddress()).toBe(`/apps/${name}/browser/Item`);
+      expect(getPath()).toBe(`/apps/${name}/browser/Item`);
     });
 
     it('shows the dialog for a column of a class that is created with it', async () => {
@@ -227,7 +229,7 @@ describe('Dashboard', () => {
       createClass();
 
       await waitForText('Store another type of data in this class.');
-      expect(getAddress()).toBe(`/apps/${name}/browser/Created`);
+      expect(getPath()).toBe(`/apps/${name}/browser/Created`);
     });
 
     it('is the target of a link in a view', async () => {
@@ -240,7 +242,15 @@ describe('Dashboard', () => {
       const link = await waitForText(linkText);
       // The page of the dashboard resolves relative links against its mount path
       const target = new URL(link.getAttribute('href'), `${window.location.origin}/`);
-      expect(unescapeAddress(target)).toBe(`/apps/${name}/browser/Item`);
+      expect(getPath(target)).toBe(`/apps/${name}/browser/Item`);
+    });
+
+    it('is opened by an address in which its name can not be decoded', async () => {
+      apps = [createApp('100%')];
+
+      showDashboard('/apps/100%/browser/Item');
+
+      await waitForText(getRowName(apps[0].appId));
     });
 
     it('is found if another part of its address can not be decoded', async () => {
@@ -254,6 +264,17 @@ describe('Dashboard', () => {
       await waitForText(linkText);
     });
 
+    it('is not taken for an app that is named like its encoded name', async () => {
+      apps = [createApp('Foo@Foo'), createApp('Foo%40Foo')];
+      // The name of a view goes into the address as it is, so that the router can't decode the address
+      const view = { name: '50%', cloudFunction: 'links' };
+      window.localStorage.setItem(`ParseDashboard:1:${apps[0].appId}:Views`, JSON.stringify([view]));
+
+      showDashboard(`/apps/${encodeURIComponent(apps[0].appName)}/views/${view.name}`);
+
+      await waitForText(linkText);
+    });
+
     it('opens its pages from the sidebar', async () => {
       apps = [createApp(name)];
       showDashboard(`/apps/${encodeURIComponent(name)}/browser/Item`);
@@ -262,7 +283,7 @@ describe('Dashboard', () => {
       await click('Views');
 
       await waitForText('Create a view');
-      expect(getAddress()).toBe(`/apps/${name}/views`);
+      expect(getPath()).toBe(`/apps/${name}/views`);
     });
   });
 });

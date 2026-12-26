@@ -9,29 +9,31 @@ import React from 'react';
 import AppSelector from 'dashboard/AppSelector.react';
 import AppsManager from 'lib/AppsManager';
 import { CurrentApp } from 'context/currentApp';
-import { Outlet, useNavigate, useParams } from 'react-router';
+import { Outlet, useLocation, useNavigate, useParams } from 'react-router';
 
-// The router leaves the name of the app encoded if it can't decode another part of the address
-function decodeName(name) {
+// Decodes an address or a part of it, or returns null if it can't be decoded
+function decode(value) {
   try {
-    return decodeURIComponent(name);
+    return decodeURIComponent(value);
   } catch {
-    return name;
+    return null;
   }
 }
 
 function AppData() {
   const navigate = useNavigate();
   const params = useParams();
+  const { pathname } = useLocation();
 
   if (params.appId === '_') {
     return <AppSelector />;
   }
 
+  // The router leaves the name of the app encoded if it can't decode another part of the address
+  const isDecoded = decode(pathname) !== null;
+  const name = isDecoded ? params.appId : decode(params.appId) ?? params.appId;
   // Find by name to catch edge cases around escaping apostrophes in URLs
-  const current =
-    AppsManager.findAppBySlugOrName(params.appId) ||
-    AppsManager.findAppBySlugOrName(decodeName(params.appId));
+  const current = AppsManager.findAppBySlugOrName(name);
 
   if (current) {
     current.setParseKeys();
