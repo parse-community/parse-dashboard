@@ -1584,6 +1584,12 @@ describe('Data browser', () => {
       return footer.textContent;
     }
 
+    // The name of the first row of the table
+    const getFirstName = () =>
+      [...container.querySelector('.tableRow').querySelectorAll('*')]
+        .map(element => element.textContent)
+        .find(text => /^name \d+$/.test(text));
+
     // Opens a page of the class, whose counts are held back
     function showPage(search) {
       rows = Array.from({ length: 25 }, (_, i) => ({ objectId: `id${i}`, name: `name ${i}`, count: i }));
@@ -1613,6 +1619,7 @@ describe('Data browser', () => {
       await click('⮕');
 
       await waitFor(() => expect(window.location.search).toBe('?skip=10&limit=10'));
+      await waitFor(() => expect(getFirstName()).toBe(rows[10].name));
     });
 
     it('opens the previous page', async () => {
@@ -1622,6 +1629,7 @@ describe('Data browser', () => {
       await click('⬅︎');
 
       await waitFor(() => expect(window.location.search).toBe('?skip=10&limit=10'));
+      await waitFor(() => expect(getFirstName()).toBe(rows[10].name));
     });
 
     it('opens the page that is entered', async () => {
@@ -1633,6 +1641,7 @@ describe('Data browser', () => {
       field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
 
       await waitFor(() => expect(window.location.search).toBe('?skip=20&limit=10'));
+      await waitFor(() => expect(getFirstName()).toBe(rows[20].name));
     });
 
     it('leads back from a page after the last one once the rows are counted', async () => {
