@@ -31,7 +31,9 @@ class BrowserFooter extends React.Component {
   };
 
   handlePageChange = newSkip => {
-    if (newSkip >= 0 && newSkip < this.props.count) {
+    const { skip, count } = this.props;
+    // An earlier page can always be opened, a later one if it has objects or the objects are not counted
+    if (newSkip >= 0 && (newSkip < skip || count === undefined || newSkip < count)) {
       // Check if there are selected rows
       if (this.props.hasSelectedRows && !window.confirm(this.props.selectedRowsMessage)) {
         return;
@@ -66,12 +68,14 @@ class BrowserFooter extends React.Component {
   };
 
   render() {
-    const { skip, count, limit, selectedCellsCount, selectedData } = this.props;
+    const { skip, count, limit, rows, unknownCount, selectedCellsCount, selectedData } = this.props;
     const totalPages = Math.ceil(count / limit);
+    // Without a count, the page ends at its last row, or at the page size while the rows are loading
+    const end = Math.min(count ?? skip + (rows ?? limit), skip + limit);
 
     return (
       <div className={styles.footer}>
-        <span><strong>{count?.toLocaleString() || 0}</strong> objects</span>
+        <span><strong>{count === undefined ? unknownCount : count.toLocaleString()}</strong> objects</span>
         <span style={{ color: 'lightgray' }}>|</span>
         <select value={limit} onChange={this.handleLimitChange}>
           {[10, 20, 50, 100, 200, 500, 1000].map(size => (
@@ -82,7 +86,7 @@ class BrowserFooter extends React.Component {
         </select>
         <span>per page</span>
         <span style={{ color: 'lightgray' }}>|</span>
-        <span>Objects {(skip + 1).toLocaleString()} to {Math.min(count ?? limit, skip + limit).toLocaleString()}</span>
+        <span>Objects {(skip + 1).toLocaleString()} to {end.toLocaleString()}</span>
         {selectedCellsCount > 0 && (
           <>
             <span style={{ color: 'lightgray' }}>|</span>
@@ -105,7 +109,7 @@ class BrowserFooter extends React.Component {
           onBlur={this.validateAndApplyPage}
           onKeyDown={this.handleKeyDown}
         />
-        <span>of {totalPages.toLocaleString()}</span>
+        <span>of {count === undefined ? unknownCount : totalPages.toLocaleString()}</span>
         <span style={{ color: 'lightgray' }}>|</span>
         <Button
           value="⬅︎"
