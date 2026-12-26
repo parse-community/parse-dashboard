@@ -67,6 +67,11 @@ let config;
 let changedAppId;
 // The changes of rows that were sent to the server
 let savedRows;
+// The number of rows that the server created
+let createdCount;
+// The name of the rows that the server refuses to create as duplicates, or null to create every row
+let duplicateName;
+const duplicateError = 'A duplicate value was provided.';
 // Callbacks that release the rows that are held back, or an error instead of them, or null to hold back none
 let heldResponses;
 // Callbacks that release the counts that are held back and name their app, or null to hold back none, and the error
@@ -101,8 +106,8 @@ let exportError;
 // Whether the last batch of an export was answered
 let isExportLoaded;
 
-// The rows of the class Item that match an ID, a relation and conditions like `{ count: { $gt: 1 } }` at any level of
-// the query, also the rows after an ID by which objects are exported in batches
+// The rows of the class Item that match an ID or a list of IDs, a relation and conditions like
+// `{ count: { $gt: 1 } }` at any level of the query, also the rows after an ID by which objects are exported in batches
 function getMatchingRows(where) {
   const json = JSON.stringify(where);
   const limit = json.match(/"count":\{"\$gt":(\d+)\}/)?.[1];
@@ -111,11 +116,27 @@ function getMatchingRows(where) {
   return rows.filter(
     ({ objectId, count }) =>
       (typeof where.objectId !== 'string' || objectId === where.objectId) &&
+      (!where.objectId?.$in || where.objectId.$in.includes(objectId)) &&
       (typeof where.objectId?.$gt !== 'string' || objectId > where.objectId.$gt) &&
       (!limit || count > Number(limit)) &&
       (!maximum || count < Number(maximum)) &&
       (!owner || relations[`${owner}.${key}`].includes(objectId))
   );
+}
+
+// The answers of the server for a row of the class Item that is created or deleted, as they are in a batch
+function createRow(row) {
+  if (row.name === duplicateName) {
+    return { error: { code: Parse.Error.DUPLICATE_VALUE, error: duplicateError } };
+  }
+  const objectId = `new${++createdCount}`;
+  rows.push({ ...row, objectId });
+  return { success: { objectId, createdAt: new Date().toISOString() } };
+}
+
+function deleteRow(path) {
+  rows = rows.filter(({ objectId }) => !path.endsWith(`/${objectId}`));
+  return { success: {} };
 }
 
 // Answers the requests of the Parse SDK like Parse Server does
@@ -134,7 +155,7 @@ async function request(method, path, data) {
     return { results };
   }
   // Queries for counts and for the settings of the dashboard are never held back
-  if (route === 'classes' && data.count) {
+  if (route === 'classes' && method === 'GET' && data.count) {
     if (heldCounts) {
       await new Promise(resolve => heldCounts.push(Object.assign(resolve, { isSecondApp })));
     }
@@ -161,6 +182,21 @@ async function request(method, path, data) {
   if (route === 'classes' && method === 'PUT') {
     savedRows.push({ [path.split('/')[2]]: data });
     return { updatedAt: new Date().toISOString() };
+  }
+  if (route === 'batch') {
+    return data.requests.map(batched => {
+      if (!batched.path.includes('/classes/Item') || !['POST', 'DELETE'].includes(batched.method)) {
+        throw new Error(`Unexpected request ${batched.method} ${batched.path} in a batch`);
+      }
+      return batched.method === 'DELETE' ? deleteRow(batched.path) : createRow(batched.body);
+    });
+  }
+  if (path === 'classes/Item' && method === 'POST') {
+    const { success, error } = createRow(data);
+    if (error) {
+      throw new Parse.Error(error.code, error.error);
+    }
+    return success;
   }
   if (route === 'aggregate' && data.distinct) {
     // Parse Server returns the distinct values without null, and pointers as JSON
@@ -282,6 +318,17 @@ async function renderBrowser(options) {
   await waitFor(() => getByText(`${rows.length} objects • Public Read and Write enabled`));
 }
 
+// The name of a class in the sidebar, followed by its row count
+const getSidebarEntry = name => document.querySelector(`a[title="${name}"]`).parentElement.textContent;
+
+// Ticks the row with the name
+function selectRow(name) {
+  const row = [...container.querySelectorAll('.tableRow')].find(
+    element => element.textContent.match(/[ABC]/)?.[0] === name
+  );
+  dispatchMouseEvent(row.querySelector('input[type="checkbox"]'), 'click');
+}
+
 function pressKey(keyCode, options) {
   document.body.dispatchEvent(new KeyboardEvent('keydown', { keyCode, bubbles: true, ...options }));
 }
@@ -314,6 +361,8 @@ beforeEach(() => {
   relations = {};
   isRejected = false;
   savedRows = [];
+  createdCount = 0;
+  duplicateName = null;
   heldResponses = null;
   heldCounts = null;
   countError = null;
@@ -1178,13 +1227,6 @@ describe('Data browser', () => {
         .filter(call => call[1] === path)
         .map(([, , data]) => data);
 
-    function selectRow(name) {
-      const row = [...container.querySelectorAll('.tableRow')].find(
-        element => element.textContent.match(/[ABC]/)?.[0] === name
-      );
-      dispatchMouseEvent(row.querySelector('input[type="checkbox"]'), 'click');
-    }
-
     it('show page size 100 if a smaller page size was remembered', async () => {
       window.localStorage.setItem('browserLimit', '2');
       showRelation({ Router: BrowserRouter });
@@ -1362,6 +1404,20 @@ describe('Data browser', () => {
 
       await waitFor(() => getByText('No rows of this relation match the filter.'));
     });
+
+    it('keep the row count of their class unknown when one is created', async () => {
+      // The rows of the classes are never counted
+      jest.spyOn(app, 'getClassCount').mockReturnValue(new Promise(() => {}));
+      showRelation();
+      await waitFor(() => getByText('3 objects'));
+      await click('Edit');
+      await click('Create Item and attach');
+
+      await click('Add');
+
+      await waitFor(() => getByText('4 objects'));
+      expect(getSidebarEntry('Item')).toBe(`Item${counting}`);
+    });
   });
 
   describe('the last opened location', () => {
@@ -1419,9 +1475,6 @@ describe('Data browser', () => {
   });
 
   describe('the row count of a class in the sidebar', () => {
-    // The name of a class in the sidebar, followed by its row count
-    const getSidebarEntry = name => document.querySelector(`a[title="${name}"]`).parentElement.textContent;
-
     it('stays when the first class is opened while other classes are still counted', async () => {
       // The list of apps counts the rows of some classes before an app is opened
       await app.getClassCount('Item');
@@ -1444,6 +1497,154 @@ describe('Data browser', () => {
       navigate('/apps/SecondApp/browser/Item');
 
       await waitFor(() => expect(getSidebarEntry('Item')).toBe(`Item${counting}`));
+    });
+
+    describe('that is unknown', () => {
+      // Opens the class Item, whose counts are held back
+      async function showClass() {
+        heldCounts = [];
+        showBrowser();
+        await waitFor(() => getByText(rows[0].name));
+      }
+
+      it('stays unknown when a row is deleted', async () => {
+        await showClass();
+        selectRow('A');
+        await click('Edit');
+        await click('Delete this row');
+
+        await click('Delete');
+
+        await waitFor(() => getByText('Item with id \'idA\' deleted'));
+        expect(getSidebarEntry('Item')).toBe(`Item${counting}`);
+      });
+
+      it('stays unknown when a row is added', async () => {
+        await showClass();
+        await click('Edit');
+        await click('Add a row');
+
+        await click('Add');
+
+        await waitFor(() => getByText(`Item with id '${rows.at(-1).objectId}' created`));
+        expect(getSidebarEntry('Item')).toBe(`Item${counting}`);
+      });
+
+      it('stays unknown when a row is cloned', async () => {
+        await showClass();
+        const { length } = rows;
+        selectRow('A');
+        await click('Edit');
+        await click('Clone this row');
+
+        await click('Clone');
+
+        await waitFor(() => expect(container.querySelectorAll('.tableRow')).toHaveLength(length + 1));
+        expect(getSidebarEntry('Item')).toBe(`Item${counting}`);
+      });
+
+      it('stays unknown when only some of the rows can be cloned', async () => {
+        duplicateName = 'A';
+        await showClass();
+        selectRow('A');
+        selectRow('B');
+        await click('Edit');
+        await click('Clone these rows');
+
+        await click('Clone');
+
+        await waitFor(() => getByText(duplicateError));
+        expect(getSidebarEntry('Item')).toBe(`Item${counting}`);
+      });
+
+      it('stays unknown when a row is cloned that could not be cloned before', async () => {
+        duplicateName = 'A';
+        await showClass();
+        selectRow('A');
+        await click('Edit');
+        await click('Clone this row');
+        await click('Clone');
+        await waitFor(() => getByText(duplicateError));
+        duplicateName = null;
+
+        // The clone that the server refused is listed with a button to clone it
+        await click('Clone');
+
+        await waitFor(() => getByText(`Item with id '${rows.at(-1).objectId}' created`));
+        expect(getSidebarEntry('Item')).toBe(`Item${counting}`);
+      });
+    });
+  });
+
+  describe('the footer of a class whose rows are still counted', () => {
+    // The text of the footer without the page sizes
+    function getFooter() {
+      const footer = container.querySelector('select').parentElement.cloneNode(true);
+      footer.querySelector('select').remove();
+      return footer.textContent;
+    }
+
+    // Opens a page of the class, whose counts are held back
+    function showPage(search) {
+      rows = Array.from({ length: 25 }, (_, i) => ({ objectId: `id${i}`, name: `name ${i}`, count: i }));
+      heldCounts = [];
+      window.history.pushState(null, '', `/apps/App/browser/Item${search}`);
+      showBrowser({ Router: BrowserRouter });
+    }
+
+    it('shows neither the number of objects nor the number of pages', async () => {
+      showPage('?limit=10');
+      await waitFor(() => getByText(rows[0].name));
+
+      expect(getFooter()).toBe('per page|Objects 1 to 10Page|⬅︎⮕');
+    });
+
+    it('shows the objects of a later page', async () => {
+      showPage('?skip=10&limit=10');
+      await waitFor(() => getByText(rows[10].name));
+
+      expect(getFooter()).toBe('per page|Objects 11 to 20Page|⬅︎⮕');
+    });
+
+    it('opens the next page', async () => {
+      showPage('?limit=10');
+      await waitFor(() => getByText(rows[0].name));
+
+      await click('⮕');
+
+      await waitFor(() => expect(window.location.search).toBe('?skip=10&limit=10'));
+    });
+
+    it('opens the previous page', async () => {
+      showPage('?skip=20&limit=10');
+      await waitFor(() => getByText(rows[20].name));
+
+      await click('⬅︎');
+
+      await waitFor(() => expect(window.location.search).toBe('?skip=10&limit=10'));
+    });
+
+    it('opens the page that is entered', async () => {
+      showPage('?limit=10');
+      await waitFor(() => getByText(rows[0].name));
+      const field = [...container.querySelectorAll('input[type="text"]')].pop();
+
+      enterText(field, '3');
+      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+
+      await waitFor(() => expect(window.location.search).toBe('?skip=20&limit=10'));
+    });
+
+    it('leads back from a page after the last one once the rows are counted', async () => {
+      showPage('?skip=40&limit=10');
+      await waitFor(() => getByText('No data to display'));
+      await waitFor(() => expect(heldCounts).not.toHaveLength(0));
+      heldCounts.forEach(release => release());
+      await waitFor(() => getByText(`${rows.length} objects`));
+
+      await click('⬅︎');
+
+      await waitFor(() => expect(window.location.search).toBe('?skip=30&limit=10'));
     });
   });
 

@@ -987,7 +987,7 @@ class Browser extends DashboardView {
                 relationCount: this.state.relationCount + 1,
                 counts: {
                   ...this.state.counts,
-                  [targetClassName]: this.state.counts[targetClassName] + 1,
+                  [targetClassName]: this.getChangedCount(targetClassName, 1),
                 },
               });
             },
@@ -1006,7 +1006,7 @@ class Browser extends DashboardView {
           if (this.props.params.className === obj.className) {
             this.state.data.unshift(obj);
           }
-          this.state.counts[obj.className] += 1;
+          this.state.counts[obj.className] = this.getChangedCount(obj.className, 1);
         }
 
         this.setState(state);
@@ -1088,7 +1088,7 @@ class Browser extends DashboardView {
         if (this.props.params.className === obj.className) {
           this.state.data.unshift(obj);
         }
-        this.state.counts[obj.className] += 1;
+        this.state.counts[obj.className] = this.getChangedCount(obj.className, 1);
         this.setState(state);
       },
       error => {
@@ -1150,6 +1150,12 @@ class Browser extends DashboardView {
       }
       this.setState(state);
     });
+  }
+
+  // The row count of a class after rows were added or removed, which stays unknown if the class is not counted
+  getChangedCount(className, change) {
+    const count = this.state.counts[className];
+    return count === undefined ? undefined : count + change;
   }
 
   async handleFetchedSchema() {
@@ -2044,7 +2050,7 @@ class Browser extends DashboardView {
               for (let i = 0; i < indexes.length; i++) {
                 this.state.data.splice(indexes[i] - i, 1);
               }
-              this.state.counts[className] -= indexes.length;
+              this.state.counts[className] = this.getChangedCount(className, -indexes.length);
 
               // If after deletion, the remaining elements on the table is lesser than the maximum allowed elements
               // we fetch more data to fill the table
@@ -2412,7 +2418,7 @@ class Browser extends DashboardView {
         showCloneSelectedRowsDialog: false,
         counts: {
           ...this.state.counts,
-          [className]: this.state.counts[className] + toClone.length,
+          [className]: this.getChangedCount(className, toClone.length),
         },
       });
     } catch (error) {
@@ -2428,7 +2434,7 @@ class Browser extends DashboardView {
             data: [...savedObjects, ...this.state.data],
             counts: {
               ...this.state.counts,
-              [className]: this.state.counts[className] + savedObjects.length,
+              [className]: this.getChangedCount(className, savedObjects.length),
             },
           });
         }
