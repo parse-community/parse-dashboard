@@ -167,6 +167,8 @@ class Browser extends DashboardView {
 
       relation: null,
       counts: {},
+      // The classes whose rows could not be counted
+      failedCounts: {},
       computingClassCounts: false,
       filteredCounts: {},
       clp: {},
@@ -410,7 +412,7 @@ class Browser extends DashboardView {
       this.addLocation(nextProps);
       // The permissions and row counts of the previous app don't apply, and neither do the counts that are still requested
       this.lastCountRequest++;
-      this.setState({ clp: {}, counts: {}, computingClassCounts: false });
+      this.setState({ clp: {}, counts: {}, failedCounts: {}, computingClassCounts: false });
     }
     if (
       this.props.params.appId !== nextProps.params.appId ||
@@ -1158,6 +1160,11 @@ class Browser extends DashboardView {
     return count === undefined ? undefined : count + change;
   }
 
+  // What is shown in place of the row count of a class that is not known: "..." while it is counted, "?" if that failed
+  getUnknownCount(className) {
+    return this.state.failedCounts[className] ? '?' : '...';
+  }
+
   async handleFetchedSchema() {
     // Counting the classes after the data browser was left would direct the requests of the opened page to this app
     if (this._isUnmounted) {
@@ -1178,18 +1185,26 @@ class Browser extends DashboardView {
       const promises = [];
       for (const parseClass of classes) {
         const [className] = parseClass;
-        const promise = app.getClassCount(className).then(count => {
-          // Another app can be opened while the classes are counted
-          if (request !== this.lastCountRequest) {
-            return;
-          }
-          this.setState(prevState => ({
-            counts: {
-              ...prevState.counts,
-              [className]: count
+        const promise = app.getClassCount(className).then(
+          count => {
+            // Another app can be opened while the classes are counted
+            if (request !== this.lastCountRequest) {
+              return;
             }
-          }));
-        });
+            this.setState(prevState => ({
+              counts: {
+                ...prevState.counts,
+                [className]: count
+              }
+            }));
+          },
+          error => {
+            if (request === this.lastCountRequest) {
+              this.setState(prevState => ({ failedCounts: { ...prevState.failedCounts, [className]: true } }));
+            }
+            throw error;
+          }
+        );
         promises.push(promise);
       }
 
@@ -2818,8 +2833,7 @@ class Browser extends DashboardView {
     classes.forEach((value, key) => {
       let count = this.state.counts[key];
       if (count === undefined) {
-        // Show loading indicator while counts are being computed, empty string if computation is done
-        count = this.state.computingClassCounts ? '...' : '';
+        count = this.getUnknownCount(key);
       } else if (count >= 1000) {
         count = prettyNumber(count);
       }
@@ -3225,6 +3239,7 @@ class Browser extends DashboardView {
                 });
               }}
               count={count}
+              unknownCount={this.getUnknownCount(className)}
               limit={this.state.limit}
               setLimit={limit => {
                 this.setState({ limit, skip: 0 }, () => {

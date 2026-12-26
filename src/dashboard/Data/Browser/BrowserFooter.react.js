@@ -68,17 +68,13 @@ class BrowserFooter extends React.Component {
   };
 
   render() {
-    const { skip, count, limit, selectedCellsCount, selectedData } = this.props;
+    const { skip, count, limit, unknownCount, selectedCellsCount, selectedData } = this.props;
     const totalPages = Math.ceil(count / limit);
 
     return (
       <div className={styles.footer}>
-        {count !== undefined && (
-          <>
-            <span><strong>{count.toLocaleString()}</strong> objects</span>
-            <span style={{ color: 'lightgray' }}>|</span>
-          </>
-        )}
+        <span><strong>{count === undefined ? unknownCount : count.toLocaleString()}</strong> objects</span>
+        <span style={{ color: 'lightgray' }}>|</span>
         <select value={limit} onChange={this.handleLimitChange}>
           {[10, 20, 50, 100, 200, 500, 1000].map(size => (
             <option key={size} value={size}>
@@ -111,7 +107,7 @@ class BrowserFooter extends React.Component {
           onBlur={this.validateAndApplyPage}
           onKeyDown={this.handleKeyDown}
         />
-        {count !== undefined && <span>of {totalPages.toLocaleString()}</span>}
+        <span>of {count === undefined ? unknownCount : totalPages.toLocaleString()}</span>
         <span style={{ color: 'lightgray' }}>|</span>
         <Button
           value="⬅︎"

@@ -91,8 +91,9 @@ let errors;
 // The error of the server when a schema is changed, or null if it is changed
 let schemaError;
 const readOnlyError = 'read-only masterKey isn\'t allowed to update a schema.';
-// The marker of a class in the sidebar while its rows are counted
+// What is shown in place of a row count while the rows are counted, and if they can't be counted
 const counting = '...';
+const uncounted = '?';
 // The callbacks of the intersection observers
 let observers;
 
@@ -1499,6 +1500,44 @@ describe('Data browser', () => {
       await waitFor(() => expect(getSidebarEntry('Item')).toBe(`Item${counting}`));
     });
 
+    it('is a question mark if the rows can not be counted', async () => {
+      countError = new Parse.Error(Parse.Error.INTERNAL_SERVER_ERROR, 'Server error.');
+      // The error is logged
+      jest.spyOn(console, 'error').mockImplementation(() => {});
+
+      showBrowser();
+
+      await waitFor(() => expect(getSidebarEntry('Item')).toBe(`Item${uncounted}`));
+    });
+
+    it('is not the mark of a count that fails in the app that was opened before', async () => {
+      countError = new Parse.Error(Parse.Error.INTERNAL_SERVER_ERROR, 'Server error.');
+      jest.spyOn(console, 'error').mockImplementation(() => {});
+      const held = (heldCounts = []);
+      showBrowserOfApps('/apps/App/browser/Item');
+      await waitFor(() => expect(held).not.toHaveLength(0));
+      navigate('/apps/SecondApp/browser/Item');
+      await waitFor(() => expect(held.some(release => release.isSecondApp)).toBe(true));
+
+      held.filter(release => !release.isSecondApp).forEach(release => release());
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      expect(getSidebarEntry('Item')).toBe(`Item${counting}`);
+    });
+
+    it('is not the mark of a count that failed in the app that was opened before', async () => {
+      countError = new Parse.Error(Parse.Error.INTERNAL_SERVER_ERROR, 'Server error.');
+      jest.spyOn(console, 'error').mockImplementation(() => {});
+      showBrowserOfApps('/apps/App/browser/Item');
+      await waitFor(() => expect(getSidebarEntry('Item')).toBe(`Item${uncounted}`));
+      countError = null;
+      heldCounts = [];
+
+      navigate('/apps/SecondApp/browser/Item');
+
+      await waitFor(() => expect(getSidebarEntry('Item')).toBe(`Item${counting}`));
+    });
+
     describe('that is unknown', () => {
       // Opens the class Item, whose counts are held back
       async function showClass() {
@@ -1576,7 +1615,7 @@ describe('Data browser', () => {
     });
   });
 
-  describe('the footer of a class whose rows are still counted', () => {
+  describe('the footer of a class with an unknown row count', () => {
     // The text of the footer without the page sizes
     function getFooter() {
       const footer = container.querySelector('select').parentElement.cloneNode(true);
@@ -1598,18 +1637,30 @@ describe('Data browser', () => {
       showBrowser({ Router: BrowserRouter });
     }
 
-    it('shows neither the number of objects nor the number of pages', async () => {
+    it('shows "..." in place of the number of objects and of pages while the rows are counted', async () => {
       showPage('?limit=10');
       await waitFor(() => getByText(rows[0].name));
 
-      expect(getFooter()).toBe('per page|Objects 1 to 10Page|⬅︎⮕');
+      expect(getFooter()).toBe(`${counting} objects|per page|Objects 1 to 10Pageof ${counting}|⬅︎⮕`);
+    });
+
+    it('shows "?" in place of these numbers if the rows can not be counted', async () => {
+      countError = new Parse.Error(Parse.Error.INTERNAL_SERVER_ERROR, 'Server error.');
+      // The error is logged
+      jest.spyOn(console, 'error').mockImplementation(() => {});
+      showPage('?limit=10');
+      await waitFor(() => expect(heldCounts).not.toHaveLength(0));
+
+      heldCounts.forEach(release => release());
+
+      await waitFor(() => expect(getFooter()).toBe(`${uncounted} objects|per page|Objects 1 to 10Pageof ${uncounted}|⬅︎⮕`));
     });
 
     it('shows the objects of a later page', async () => {
       showPage('?skip=10&limit=10');
       await waitFor(() => getByText(rows[10].name));
 
-      expect(getFooter()).toBe('per page|Objects 11 to 20Page|⬅︎⮕');
+      expect(getFooter()).toBe(`${counting} objects|per page|Objects 11 to 20Pageof ${counting}|⬅︎⮕`);
     });
 
     it('opens the next page', async () => {
