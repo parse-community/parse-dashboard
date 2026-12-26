@@ -12,10 +12,11 @@ import './polyfillTextEncoder';
 import React from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, MemoryRouter, Route, Routes } from 'react-router';
+import { BrowserRouter, MemoryRouter, Outlet, Route, Routes, useLocation, useNavigate, useParams } from 'react-router';
 import Parse from 'parse';
 import * as AJAX from '../AJAX';
 import ParseApp from '../ParseApp';
+import * as StateManager from '../stores/StateManager';
 import { CurrentApp } from '../../context/currentApp';
 import { click, dispatchMouseEvent, enterText, getByText, waitFor } from './domHelpers';
 
@@ -68,9 +69,18 @@ let changedAppId;
 let savedRows;
 // Callbacks that release the rows that are held back, or an error instead of them, or null to hold back none
 let heldResponses;
-// Callbacks that release the counts that are held back, or null to hold back none, and the error of counts
+// Callbacks that release the counts that are held back and name their app, or null to hold back none, and the error
+// of counts
 let heldCounts;
 let countError;
+// Callbacks that release the schemas that are held back, or null to hold back none
+let heldSchemas;
+// A second app, and the schemas on its server, where every class has one row
+let secondApp;
+let secondSchemas;
+// The function that opens a URL of an app, and the path that is open
+let navigate;
+let pathname;
 // Errors that are thrown in event listeners
 let errors;
 // The error of the server when a schema is changed, or null if it is changed
@@ -112,14 +122,33 @@ async function request(method, path, data) {
   // Every response arrives in a task of its own
   await new Promise(resolve => setTimeout(resolve));
   const [route, className] = path.split('/');
+  const isSecondApp = appId === secondApp.applicationId;
+  if (route === 'schemas' && method === 'GET') {
+    // The server answers with the schemas that it has when the request arrives
+    const results = Object.values(isSecondApp ? secondSchemas : schemas);
+    if (heldSchemas) {
+      await new Promise(resolve => heldSchemas.push(resolve));
+    }
+    return { results };
+  }
   // Queries for counts and for the settings of the dashboard are never held back
   if (route === 'classes' && data.count) {
     if (heldCounts) {
-      await new Promise(resolve => heldCounts.push(resolve));
+      await new Promise(resolve => heldCounts.push(Object.assign(resolve, { isSecondApp })));
     }
     if (countError) {
       throw countError;
     }
+  }
+  if (isSecondApp) {
+    if (route === 'classes' && method === 'GET') {
+      const results = secondSchemas[className] ? [{ objectId: 'idZ', name: 'Z' }] : [];
+      return data.count ? { results: [], count: results.length } : { results };
+    }
+    if (route === 'config' && method === 'GET') {
+      return { params: { secondList: ['z'] }, masterKeyOnly: {} };
+    }
+    throw new Error(`Unexpected request ${method} ${path} to the second app`);
   }
   if (route === 'classes' && schemas[className] && !data.count && heldResponses) {
     const error = await new Promise(resolve => heldResponses.push(resolve));
@@ -141,9 +170,6 @@ async function request(method, path, data) {
     return { result: 'Done' };
   }
   if (route === 'schemas') {
-    if (method === 'GET') {
-      return { results: Object.values(schemas) };
-    }
     if (schemaError) {
       throw new Parse.Error(Parse.Error.OPERATION_FORBIDDEN, schemaError);
     }
@@ -192,7 +218,7 @@ async function request(method, path, data) {
       return { result: true };
     }
     // Another app is opened while the config is fetched
-    Parse.initialize('otherApp');
+    Parse.initialize('unknownApp');
     return JSON.parse(JSON.stringify(config));
   }
   throw new Error(`Unexpected request ${method} ${path}`);
@@ -217,6 +243,33 @@ function showBrowser({ Router = MemoryRouter, path = '/apps/App/browser/Item' } 
         </Routes>
       </CurrentApp.Provider>
     </Router>
+  );
+}
+
+// Provides the app that the URL names, like the dashboard does
+function AppOfUrl() {
+  navigate = useNavigate();
+  pathname = useLocation().pathname;
+  const current = useParams().appId === 'App' ? app : secondApp;
+  current.setParseKeys();
+  return (
+    <CurrentApp.Provider value={current}>
+      <Outlet />
+    </CurrentApp.Provider>
+  );
+}
+
+function showBrowserOfApps(path) {
+  root.render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/apps/:appId" element={<AppOfUrl />}>
+          <Route path="browser/:className" element={<Browser />} />
+          <Route path="browser" element={<Browser />} />
+          <Route path="config" element={<div>Config</div>} />
+        </Route>
+      </Routes>
+    </MemoryRouter>
   );
 }
 
@@ -262,6 +315,19 @@ beforeEach(() => {
   heldResponses = null;
   heldCounts = null;
   countError = null;
+  heldSchemas = null;
+  secondSchemas = {
+    Item: {
+      className: 'Item',
+      fields: { objectId: { type: 'String' }, name: { type: 'String' } },
+      classLevelPermissions: { ...publicPermissions(), create: {}, update: {}, delete: {} },
+    },
+    Extra: {
+      className: 'Extra',
+      fields: { objectId: { type: 'String' }, name: { type: 'String' } },
+      classLevelPermissions: publicPermissions(),
+    },
+  };
   exportError = null;
   isExportLoaded = false;
   errors = [];
@@ -289,6 +355,7 @@ beforeEach(() => {
     },
   };
   app = new ParseApp(appConfig);
+  secondApp = new ParseApp({ ...appConfig, appName: 'SecondApp', appId: `secondApp${appCount}` });
   jest.spyOn(Parse.CoreManager.getRESTController(), 'request').mockImplementation(request);
   jest.spyOn(AJAX, 'get').mockResolvedValue({ apps: [appConfig] });
   jest.spyOn(AJAX, 'abortableGet').mockReturnValue({ promise: Promise.resolve({}) });
@@ -1346,6 +1413,213 @@ describe('Data browser', () => {
       await new Promise(resolve => setTimeout(resolve, 50));
 
       expect(getUrl()).toBe('/apps/App/browser');
+    });
+  });
+
+  describe('another app that is opened', () => {
+    // The class Item of the second app has one row and can only be read
+    const secondItem = '1 object • Public Read enabled';
+    // The marker of a class in the sidebar while its rows are counted
+    const counting = '...';
+
+    // Lets the schema of the second app be fetched again, as it is after a minute
+    function expireSchema() {
+      const schema = StateManager.getAppState('Schema', secondApp);
+      StateManager.setAppState('Schema', secondApp, schema.set('lastFetch', new Date(0)));
+    }
+
+    it('keeps its classes when the app that was opened before answers late', async () => {
+      const held = (heldSchemas = []);
+      showBrowserOfApps('/apps/App/browser/Item');
+      await waitFor(() => expect(held).not.toHaveLength(0));
+      heldSchemas = null;
+      navigate('/apps/SecondApp/browser/Item');
+      await waitFor(() => getByText('Extra'));
+
+      held.forEach(release => release());
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      getByText('Extra');
+      expect(() => getByText('Other')).toThrow();
+    });
+
+    it('keeps its permissions when the app that was opened before answers late', async () => {
+      const held = (heldSchemas = []);
+      showBrowserOfApps('/apps/App/browser/Item');
+      await waitFor(() => expect(held).not.toHaveLength(0));
+      heldSchemas = null;
+      navigate('/apps/SecondApp/browser/Item');
+      await waitFor(() => getByText(secondItem));
+
+      held.forEach(release => release());
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      getByText(secondItem);
+    });
+
+    it('does not show the permissions of the app that was opened before while its schema is fetched again', async () => {
+      showBrowserOfApps('/apps/SecondApp/browser/Item');
+      await waitFor(() => getByText(secondItem));
+      navigate('/apps/App/browser/Item');
+      await waitFor(() => getByText(`${rows.length} objects • Public Read and Write enabled`));
+      expireSchema();
+      const held = (heldSchemas = []);
+
+      navigate('/apps/SecondApp/browser/Item');
+      await waitFor(() => expect(held).not.toHaveLength(0));
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      expect(() => getByText('Public Read and Write enabled')).toThrow();
+      held.forEach(release => release());
+      await waitFor(() => getByText(secondItem));
+    });
+
+    it('shows its rows', async () => {
+      showBrowserOfApps('/apps/App/browser/Item');
+      await waitFor(() => getByText(rows[0].name));
+
+      navigate('/apps/SecondApp/browser/Item');
+
+      await waitFor(() => getByText('Z'));
+      expect(() => getByText(rows[0].name)).toThrow();
+    });
+
+    it('offers its config parameters, not those of the app that was opened before', async () => {
+      showBrowserOfApps('/apps/App/browser/Item');
+      await waitFor(() => getByText(rows[0].name));
+      navigate('/apps/SecondApp/browser/Extra');
+
+      await click('Z');
+      dispatchMouseEvent(getByText('Z'), 'dblclick');
+      await waitFor(() => expect(container.querySelector('textarea')).not.toBeNull());
+      const editor = container.querySelector('textarea');
+      editor.select();
+      dispatchMouseEvent(editor, 'contextmenu', { altKey: true });
+      dispatchMouseEvent(await waitFor(() => getByText('Add to config parameter...')), 'mouseover');
+
+      await waitFor(() => getByText('secondList'));
+      expect(() => getByText('list')).toThrow();
+    });
+
+    it('does not show the row counts of the app that was opened before', async () => {
+      const held = (heldCounts = []);
+      showBrowserOfApps('/apps/App/browser/Item');
+      await waitFor(() => expect(held).not.toHaveLength(0));
+      heldCounts = null;
+      navigate('/apps/SecondApp/browser/Item');
+      await waitFor(() => getByText(secondItem));
+
+      held.forEach(release => release());
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      getByText(secondItem);
+    });
+
+    it('does not show the row counts of the app that was opened before while its schema is fetched again', async () => {
+      showBrowserOfApps('/apps/SecondApp/browser/Item');
+      await waitFor(() => getByText(secondItem));
+      const held = (heldCounts = []);
+      navigate('/apps/App/browser/Item');
+      await waitFor(() => expect(held).not.toHaveLength(0));
+      heldCounts = null;
+      expireSchema();
+      const heldSchemasOfSecondApp = (heldSchemas = []);
+
+      navigate('/apps/SecondApp/browser/Item');
+      await waitFor(() => expect(heldSchemasOfSecondApp).not.toHaveLength(0));
+      held.forEach(release => release());
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      expect(() => getByText(`${rows.length} objects`)).toThrow();
+    });
+
+    it('counts its rows while the rows of the app that was opened before are still counted', async () => {
+      const held = (heldCounts = []);
+      showBrowserOfApps('/apps/App/browser/Item');
+      await waitFor(() => expect(held).not.toHaveLength(0));
+      heldCounts = null;
+
+      navigate('/apps/SecondApp/browser/Item');
+
+      await waitFor(() => getByText(secondItem));
+    });
+
+    it('is still marked as counted when the rows of the app that was opened before have been counted', async () => {
+      const held = (heldCounts = []);
+      showBrowserOfApps('/apps/App/browser/Item');
+      await waitFor(() => expect(held).not.toHaveLength(0));
+      navigate('/apps/SecondApp/browser/Item');
+      await waitFor(() => expect(held.some(release => release.isSecondApp)).toBe(true));
+
+      held.filter(release => !release.isSecondApp).forEach(release => release());
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      getByText(counting);
+    });
+
+    it('is counted again when it is opened again, without the counts that were requested before', async () => {
+      const held = (heldCounts = []);
+      showBrowserOfApps('/apps/SecondApp/browser/Item');
+      await waitFor(() => expect(held).not.toHaveLength(0));
+      const requestedBefore = [...held];
+      navigate('/apps/App/browser/Item');
+      await waitFor(() => getByText(rows[0].name));
+      navigate('/apps/SecondApp/browser/Item');
+      await waitFor(() =>
+        expect(held.filter(release => release.isSecondApp).length).toBeGreaterThan(requestedBefore.length)
+      );
+
+      requestedBefore.forEach(release => release());
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      getByText(counting);
+    });
+
+    it('opens its first class, not the first class of the app that was opened before', async () => {
+      schemas._Installation = { ...schemas.Other, className: '_Installation' };
+      showBrowserOfApps('/apps/App/browser/Item');
+      await waitFor(() => getByText(`${rows.length} objects • Public Read and Write enabled`));
+      const held = (heldSchemas = []);
+
+      navigate('/apps/SecondApp/browser');
+      await waitFor(() => expect(held).not.toHaveLength(0));
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      expect(pathname).toBe('/apps/SecondApp/browser');
+      held.forEach(release => release());
+      await waitFor(() => expect(pathname).toBe('/apps/SecondApp/browser/Extra'));
+    });
+
+    it('lists its saved filters, not those of the app that was opened before', async () => {
+      const filter = { name: 'Saved filter', id: 'filter', filter: JSON.stringify([{ field: 'name', constraint: 'exists' }]) };
+      ClassPreferences.updatePreferences({ filters: [filter] }, app.applicationId, 'Item');
+      showBrowserOfApps('/apps/SecondApp/browser/Item');
+      await waitFor(() => getByText('Z'));
+      navigate('/apps/App/browser/Item');
+      await waitFor(() => getByText(rows[0].name));
+      // The saved filters of a class are listed after a click on the class
+      dispatchMouseEvent(container.querySelector('a[title="Item"]'), 'click');
+      await waitFor(() => getByText(filter.name));
+
+      navigate('/apps/SecondApp/browser/Item');
+      await waitFor(() => getByText('Z'));
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      expect(() => getByText(filter.name)).toThrow();
+    });
+
+    it('still gets the requests of the Parse SDK after the page of the app that was opened before got its schema', async () => {
+      const held = (heldSchemas = []);
+      showBrowserOfApps('/apps/App/browser/Item');
+      await waitFor(() => expect(held).not.toHaveLength(0));
+      heldSchemas = null;
+      navigate('/apps/SecondApp/config');
+      await waitFor(() => getByText('Config'));
+
+      held.forEach(release => release());
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      expect(Parse.applicationId).toBe(secondApp.applicationId);
     });
   });
 

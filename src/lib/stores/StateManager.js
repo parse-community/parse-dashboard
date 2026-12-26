@@ -13,8 +13,8 @@ const defaultState = Map();
  * StateManager handles all state used by the dashboard
  */
 
-// Stores app-scoped states
-const appStates = {};
+// Stores app-scoped states by app, not by application ID, which apps can share
+const appStates = new WeakMap();
 // Stores global, account-scoped states
 const globalStates = {};
 
@@ -25,12 +25,13 @@ export function getAppState(name, app) {
   if (!name) {
     throw new Error('Cannot get state without a state identifier');
   }
-  if (!appStates[app.applicationId]) {
-    appStates[app.applicationId] = {};
+  if (!appStates.has(app)) {
+    appStates.set(app, {});
   }
-  let state = appStates[app.applicationId][name];
+  const states = appStates.get(app);
+  let state = states[name];
   if (!state) {
-    state = appStates[app.applicationId][name] = defaultState;
+    state = states[name] = defaultState;
   }
   return state;
 }
@@ -42,8 +43,8 @@ export function setAppState(name, app, state) {
   if (!name) {
     throw new Error('Cannot set state without a state identifier');
   }
-  const prev = getAppState(app.applicationId, name);
-  appStates[app.applicationId][name] = state;
+  const prev = getAppState(name, app);
+  appStates.get(app)[name] = state;
   return prev;
 }
 
