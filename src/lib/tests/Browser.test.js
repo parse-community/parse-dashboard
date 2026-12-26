@@ -86,6 +86,8 @@ let errors;
 // The error of the server when a schema is changed, or null if it is changed
 let schemaError;
 const readOnlyError = 'read-only masterKey isn\'t allowed to update a schema.';
+// The marker of a class in the sidebar while its rows are counted
+const counting = '...';
 // The callbacks of the intersection observers
 let observers;
 
@@ -1416,11 +1418,38 @@ describe('Data browser', () => {
     });
   });
 
+  describe('the row count of a class in the sidebar', () => {
+    // The name of a class in the sidebar, followed by its row count
+    const getSidebarEntry = name => document.querySelector(`a[title="${name}"]`).parentElement.textContent;
+
+    it('stays when the first class is opened while other classes are still counted', async () => {
+      // The list of apps counts the rows of some classes before an app is opened
+      await app.getClassCount('Item');
+      const held = (heldCounts = []);
+      showBrowser({ path: '/apps/App/browser' });
+      await waitFor(() => getByText(rows[0].name));
+      await waitFor(() => expect(held).not.toHaveLength(0));
+
+      held.forEach(release => release());
+      await waitFor(() => expect(getSidebarEntry('Other')).toBe('Other0'));
+
+      expect(getSidebarEntry('Item')).toBe(`Item${rows.length}`);
+    });
+
+    it('is not the one of the app that was opened before while the rows are counted', async () => {
+      showBrowserOfApps('/apps/App/browser/Item');
+      await waitFor(() => expect(getSidebarEntry('Item')).toBe(`Item${rows.length}`));
+      heldCounts = [];
+
+      navigate('/apps/SecondApp/browser/Item');
+
+      await waitFor(() => expect(getSidebarEntry('Item')).toBe(`Item${counting}`));
+    });
+  });
+
   describe('another app that is opened', () => {
     // The class Item of the second app has one row and can only be read
     const secondItem = '1 object • Public Read enabled';
-    // The marker of a class in the sidebar while its rows are counted
-    const counting = '...';
 
     // Lets the schema of the second app be fetched again, as it is after a minute
     function expireSchema() {
