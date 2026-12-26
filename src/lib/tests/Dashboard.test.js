@@ -132,7 +132,9 @@ beforeEach(() => {
   };
   window.HTMLElement.prototype.scrollIntoView = jest.fn();
   // jsdom has no canvas either, with which a view measures the width of its columns
-  window.HTMLCanvasElement.prototype.getContext = () => ({ measureText: text => ({ width: text.length }) });
+  jest
+    .spyOn(window.HTMLCanvasElement.prototype, 'getContext')
+    .mockReturnValue({ measureText: text => ({ width: text.length }) });
   // React warns about the legacy lifecycle methods of the components
   jest.spyOn(console, 'warn').mockImplementation(() => {});
   container = document.createElement('div');
@@ -162,12 +164,12 @@ describe('Dashboard', () => {
 
   it('does not fail for an address with an app name that can not be decoded', async () => {
     apps = [createApp('App')];
+    const find = jest.spyOn(AppsManager, 'findAppBySlugOrName');
 
     showDashboard('/apps/50%/browser');
 
-    await waitFor(() => expect(AppsManager.apps()).toHaveLength(1));
     // No app is found, so that there is nothing on the page to wait for
-    await new Promise(resolve => setTimeout(resolve, 50));
+    await waitFor(() => expect(find).toHaveBeenCalled());
     expect(errors).toEqual([]);
   });
 
