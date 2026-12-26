@@ -11,6 +11,15 @@ import AppsManager from 'lib/AppsManager';
 import { CurrentApp } from 'context/currentApp';
 import { Outlet, useNavigate, useParams } from 'react-router';
 
+// The router leaves the name of the app encoded if it can't decode another part of the address
+function decodeName(name) {
+  try {
+    return decodeURIComponent(name);
+  } catch {
+    return name;
+  }
+}
+
 function AppData() {
   const navigate = useNavigate();
   const params = useParams();
@@ -20,7 +29,9 @@ function AppData() {
   }
 
   // Find by name to catch edge cases around escaping apostrophes in URLs
-  const current = AppsManager.findAppBySlugOrName(params.appId);
+  const current =
+    AppsManager.findAppBySlugOrName(params.appId) ||
+    AppsManager.findAppBySlugOrName(decodeName(params.appId));
 
   if (current) {
     current.setParseKeys();

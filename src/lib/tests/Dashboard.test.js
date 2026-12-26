@@ -13,7 +13,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import Parse from 'parse';
 import * as AJAX from '../AJAX';
-import { click, enterText, getByText, waitFor } from './domHelpers';
+import { click, dispatchMouseEvent, enterText, getByText, waitFor } from './domHelpers';
 
 // Jest can't load these ESM-only packages, which the data browser imports
 jest.mock('react-dnd', () => ({
@@ -33,6 +33,8 @@ let apps;
 let appCount = 0;
 // The names of the classes on the server of every app
 let classNames;
+// Resolves when the server may create a class
+let classCreation;
 // Errors that are thrown while the dashboard renders or in event listeners
 let errors;
 
@@ -72,8 +74,7 @@ async function request(method, path, data) {
     return { results: classNames.map(getSchema) };
   }
   if (route === 'schemas' && method === 'POST') {
-    // A class is created after the dashboard has rendered again, as on a real server
-    await new Promise(resolve => setTimeout(resolve, 50));
+    await classCreation;
     classNames.push(className);
     return getSchema(className);
   }
@@ -114,12 +115,15 @@ function showDashboard(path) {
 beforeEach(() => {
   apps = [];
   classNames = ['Item'];
+  classCreation = Promise.resolve();
   errors = [];
   window.addEventListener('error', handleError);
   jest.spyOn(AJAX, 'get').mockImplementation(async () => ({ apps }));
-  jest.spyOn(AJAX, 'abortableGet').mockReturnValue({ promise: Promise.resolve({}) });
+  // The dashboard sends these two requests while it renders, and they are answered when it has rendered
+  const answer = value => new Promise(resolve => setTimeout(() => resolve(value)));
+  jest.spyOn(AJAX, 'abortableGet').mockImplementation(() => ({ promise: answer({}) }));
+  window.fetch = jest.fn(() => answer({ headers: new Headers() }));
   jest.spyOn(Parse.CoreManager.getRESTController(), 'request').mockImplementation(request);
-  window.fetch = jest.fn().mockResolvedValue({ headers: new Headers() });
   // jsdom does not implement scrolling and this observer
   window.IntersectionObserver = class {
     observe() {}
@@ -129,8 +133,6 @@ beforeEach(() => {
   window.HTMLElement.prototype.scrollIntoView = jest.fn();
   // jsdom has no canvas either, with which a view measures the width of its columns
   window.HTMLCanvasElement.prototype.getContext = () => ({ measureText: text => ({ width: text.length }) });
-  // The page of the dashboard resolves relative links against its mount path
-  document.head.appendChild(Object.assign(document.createElement('base'), { href: '/' }));
   // React warns about the legacy lifecycle methods of the components
   jest.spyOn(console, 'warn').mockImplementation(() => {});
   container = document.createElement('div');
@@ -141,7 +143,6 @@ beforeEach(() => {
 afterEach(() => {
   root.unmount();
   container.remove();
-  document.querySelector('base').remove();
   window.removeEventListener('error', handleError);
   // The apps of the dashboard are kept in a module
   AppsManager.apps().length = 0;
@@ -159,6 +160,17 @@ describe('Dashboard', () => {
     await waitFor(() => getByText('Oh no, we can\'t find that page!'));
   });
 
+  it('does not fail for an address with an app name that can not be decoded', async () => {
+    apps = [createApp('App')];
+
+    showDashboard('/apps/50%/browser');
+
+    await waitFor(() => expect(AppsManager.apps()).toHaveLength(1));
+    // No app is found, so that there is nothing on the page to wait for
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(errors).toEqual([]);
+  });
+
   describe('an app with special characters in its name', () => {
     // An apostrophe, which HTML escapes, and characters that end the path of a URL or are decoded in it
     const name = 'Tom\'s 50%20 off? A&B #1';
@@ -167,7 +179,8 @@ describe('Dashboard', () => {
       apps = [createApp(name)];
       showDashboard('/apps');
 
-      await click(name);
+      // The card is clicked and not the name in it, an anchor without address that jsdom would follow
+      dispatchMouseEvent((await waitForText(name)).closest('li'), 'click');
 
       await waitForText(getRowName(apps[0].appId));
       expect(getAddress()).toBe(`/apps/${name}/browser/Item`);
@@ -197,14 +210,20 @@ describe('Dashboard', () => {
 
     it('shows the dialog for a column of a class that is created with it', async () => {
       apps = [createApp(name)];
+      const rowName = getRowName(apps[0].appId);
+      let createClass;
+      classCreation = new Promise(resolve => (createClass = resolve));
       showDashboard(`/apps/${encodeURIComponent(name)}/browser/Item`);
-      await waitForText(getRowName(apps[0].appId));
-      await click('Create a class');
+      await waitForText(rowName);
+      await click('Edit');
+      await click('Add a class');
       enterText(await waitFor(() => getByText('Create a new class?') && document.querySelector('[data-modal] input')), 'Created');
 
       await click('Create & add columns');
+      // The dialog opens the address of the class before the server has created it
+      await waitFor(() => expect(document.body.textContent).not.toContain(rowName));
+      createClass();
 
-      await waitFor(() => expect(classNames).toContain('Created'));
       await waitForText('Store another type of data in this class.');
       expect(getAddress()).toBe(`/apps/${name}/browser/Created`);
     });
@@ -217,7 +236,20 @@ describe('Dashboard', () => {
       showDashboard(`/apps/${encodeURIComponent(name)}/views/${view.name}`);
 
       const link = await waitForText(linkText);
-      expect(unescapeAddress(new URL(link.href))).toBe(`/apps/${name}/browser/Item`);
+      // The page of the dashboard resolves relative links against its mount path
+      const target = new URL(link.getAttribute('href'), `${window.location.origin}/`);
+      expect(unescapeAddress(target)).toBe(`/apps/${name}/browser/Item`);
+    });
+
+    it('is found if another part of its address can not be decoded', async () => {
+      apps = [createApp(name)];
+      // The name of a view goes into the address as it is
+      const view = { name: '50%', cloudFunction: 'links' };
+      window.localStorage.setItem(`ParseDashboard:1:${apps[0].appId}:Views`, JSON.stringify([view]));
+
+      showDashboard(`/apps/${encodeURIComponent(name)}/views/${view.name}`);
+
+      await waitForText(linkText);
     });
 
     it('opens its pages from the sidebar', async () => {
