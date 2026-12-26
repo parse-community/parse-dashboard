@@ -78,6 +78,7 @@ let heldResponses;
 // of counts
 let heldCounts;
 let countError;
+const serverError = new Parse.Error(Parse.Error.INTERNAL_SERVER_ERROR, 'Server error.');
 // Callbacks that release the schemas that are held back, or null to hold back none
 let heldSchemas;
 // A second app, and the schemas on its server, where every class has one row
@@ -1321,7 +1322,7 @@ describe('Data browser', () => {
     it('are estimated as unknown for an export of all rows if they can not be counted', async () => {
       showRelation({ filter: { class: 'Item', field: 'count', constraint: 'gt', compareTo: 1 } });
       await waitFor(() => getByText('2 objects'));
-      countError = new Parse.Error(Parse.Error.INTERNAL_SERVER_ERROR, 'Server error.');
+      countError = serverError;
 
       await click('Data');
       await click('Export all rows');
@@ -1501,17 +1502,47 @@ describe('Data browser', () => {
     });
 
     it('is a question mark if the rows can not be counted', async () => {
-      countError = new Parse.Error(Parse.Error.INTERNAL_SERVER_ERROR, 'Server error.');
+      countError = serverError;
       // The error is logged
       jest.spyOn(console, 'error').mockImplementation(() => {});
 
       showBrowser();
 
       await waitFor(() => expect(getSidebarEntry('Item')).toBe(`Item${uncounted}`));
+      expect(console.error).toHaveBeenCalledWith('Failed to fetch class counts', countError);
     });
 
-    it('is not the mark of a count that fails in the app that was opened before', async () => {
-      countError = new Parse.Error(Parse.Error.INTERNAL_SERVER_ERROR, 'Server error.');
+    it('is still marked as counted when the rows of another class can not be counted', async () => {
+      countError = serverError;
+      jest.spyOn(console, 'error').mockImplementation(() => {});
+      const held = (heldCounts = []);
+      showBrowser();
+      await waitFor(() => expect(held).toHaveLength(2));
+
+      // The classes are counted in the order of the schema, so the first count is the one of Item
+      held[0]();
+      await waitFor(() => expect(getSidebarEntry('Item')).toBe(`Item${uncounted}`));
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      expect(getSidebarEntry('Other')).toBe(`Other${counting}`);
+    });
+
+    it('is marked as counted when rows that could not be counted are counted again', async () => {
+      countError = serverError;
+      jest.spyOn(console, 'error').mockImplementation(() => {});
+      showBrowserOfApps('/apps/App/browser/Item');
+      await waitFor(() => expect(getSidebarEntry('Item')).toBe(`Item${uncounted}`));
+      countError = null;
+      heldCounts = [];
+
+      // Without a class in the URL a class is opened, for which the classes are counted again
+      navigate('/apps/App/browser');
+
+      await waitFor(() => expect(getSidebarEntry('Item')).toBe(`Item${counting}`));
+    });
+
+    it('is not the mark of a count of the app that was opened before that fails afterwards', async () => {
+      countError = serverError;
       jest.spyOn(console, 'error').mockImplementation(() => {});
       const held = (heldCounts = []);
       showBrowserOfApps('/apps/App/browser/Item');
@@ -1523,19 +1554,6 @@ describe('Data browser', () => {
       await new Promise(resolve => setTimeout(resolve, 50));
 
       expect(getSidebarEntry('Item')).toBe(`Item${counting}`);
-    });
-
-    it('is not the mark of a count that failed in the app that was opened before', async () => {
-      countError = new Parse.Error(Parse.Error.INTERNAL_SERVER_ERROR, 'Server error.');
-      jest.spyOn(console, 'error').mockImplementation(() => {});
-      showBrowserOfApps('/apps/App/browser/Item');
-      await waitFor(() => expect(getSidebarEntry('Item')).toBe(`Item${uncounted}`));
-      countError = null;
-      heldCounts = [];
-
-      navigate('/apps/SecondApp/browser/Item');
-
-      await waitFor(() => expect(getSidebarEntry('Item')).toBe(`Item${counting}`));
     });
 
     describe('that is unknown', () => {
@@ -1645,7 +1663,7 @@ describe('Data browser', () => {
     });
 
     it('shows "?" in place of these numbers if the rows can not be counted', async () => {
-      countError = new Parse.Error(Parse.Error.INTERNAL_SERVER_ERROR, 'Server error.');
+      countError = serverError;
       // The error is logged
       jest.spyOn(console, 'error').mockImplementation(() => {});
       showPage('?limit=10');
@@ -1823,6 +1841,24 @@ describe('Data browser', () => {
       expect(() => getByText(`${rows.length} objects`)).toThrow();
     });
 
+    it('does not show the mark of a failed count of the app that was opened before while its schema is fetched again', async () => {
+      showBrowserOfApps('/apps/SecondApp/browser/Item');
+      await waitFor(() => getByText(secondItem));
+      countError = serverError;
+      jest.spyOn(console, 'error').mockImplementation(() => {});
+      navigate('/apps/App/browser/Item');
+      await waitFor(() => expect(getSidebarEntry('Item')).toBe(`Item${uncounted}`));
+      countError = null;
+      expireSchema();
+      const held = (heldSchemas = []);
+
+      navigate('/apps/SecondApp/browser/Item');
+      await waitFor(() => expect(held).not.toHaveLength(0));
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      expect(getSidebarEntry('Item')).toBe(`Item${counting}`);
+    });
+
     it('counts its rows while the rows of the app that was opened before are still counted', async () => {
       const held = (heldCounts = []);
       showBrowserOfApps('/apps/App/browser/Item');
@@ -1834,17 +1870,21 @@ describe('Data browser', () => {
       await waitFor(() => getByText(secondItem));
     });
 
-    it('is still marked as counted when the rows of the app that was opened before have been counted', async () => {
+    it('is not counted a second time when the rows of the app that was opened before have been counted', async () => {
       const held = (heldCounts = []);
       showBrowserOfApps('/apps/App/browser/Item');
       await waitFor(() => expect(held).not.toHaveLength(0));
       navigate('/apps/SecondApp/browser/Item');
-      await waitFor(() => expect(held.some(release => release.isSecondApp)).toBe(true));
-
+      await waitFor(() => expect(held.filter(release => release.isSecondApp)).toHaveLength(2));
       held.filter(release => !release.isSecondApp).forEach(release => release());
       await new Promise(resolve => setTimeout(resolve, 50));
 
-      getByText(counting);
+      // Without a class in the URL a class is opened, for which the schema is fetched again
+      navigate('/apps/SecondApp/browser');
+      await waitFor(() => expect(pathname).toBe('/apps/SecondApp/browser/Extra'));
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      expect(held.filter(release => release.isSecondApp)).toHaveLength(2);
     });
 
     it('is counted again when it is opened again, without the counts that were requested before', async () => {

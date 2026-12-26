@@ -1160,7 +1160,7 @@ class Browser extends DashboardView {
     return count === undefined ? undefined : count + change;
   }
 
-  // What is shown in place of the row count of a class that is not known: "..." while it is counted, "?" if that failed
+  // What is shown in place of the row count of a class that is not known: "?" if counting it failed, "..." otherwise
   getUnknownCount(className) {
     return this.state.failedCounts[className] ? '?' : '...';
   }
@@ -1179,7 +1179,8 @@ class Browser extends DashboardView {
       this.setState({ clp: clps.toJS() });
     }
     if (this.state.computingClassCounts === false && classes) {
-      this.setState({ computingClassCounts: true });
+      // The classes that could not be counted are counted again as well
+      this.setState({ computingClassCounts: true, failedCounts: {} });
       const request = ++this.lastCountRequest;
 
       const promises = [];
