@@ -1,3 +1,10 @@
+## [10.0.2-alpha.4](https://github.com/parse-community/parse-dashboard/compare/10.0.2-alpha.3...10.0.2-alpha.4) (2026-12-26)
+
+
+### Bug Fixes
+
+* Data browser can't be paged while the row count of a class is unknown ([#3623](https://github.com/parse-community/parse-dashboard/issues/3623)) ([3ae8e81](https://github.com/parse-community/parse-dashboard/commit/3ae8e810440e58db3861785fd5b10eae2373068d))
+
 ## [10.0.2-alpha.3](https://github.com/parse-community/parse-dashboard/compare/10.0.2-alpha.2...10.0.2-alpha.3) (2026-12-26)
 
 
