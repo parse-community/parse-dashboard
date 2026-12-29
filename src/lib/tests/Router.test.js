@@ -192,6 +192,34 @@ describe('Router', () => {
     });
   });
 
+  describe('the path of an app whose name has special characters', () => {
+    // A percent escape, the start of a query and of a fragment, and characters that the browser takes for path separators
+    const names = ['50%20 off? #1', 'A/B\\C'];
+
+    it.each(names)('leads to the app %s', name => {
+      render(<DashboardRouter />, '/dashboard/apps');
+      act(() => {
+        router.props.navigate(generatePath({ slug: name }, 'browser/_User'));
+      });
+      expect(router.props.params).toEqual({ appId: name, className: '_User' });
+      expect(container.textContent).toBe('browser');
+    });
+
+    it('is escaped under the mount path as well', () => {
+      // generatePath reads the mount path when it is loaded
+      window.PARSE_DASHBOARD_PATH = MOUNT_PATH;
+      let generatePathUnderMount;
+      jest.isolateModules(() => {
+        generatePathUnderMount = require('../generatePath').default;
+      });
+      delete window.PARSE_DASHBOARD_PATH;
+
+      expect(generatePathUnderMount({ slug: names[0] }, 'browser/_User', true)).toBe(
+        '/dashboard/apps/50%2520%20off%3F%20%231/browser/_User'
+      );
+    });
+  });
+
   describe('links', () => {
     it('renders links to dashboard paths under the mount path', () => {
       render(

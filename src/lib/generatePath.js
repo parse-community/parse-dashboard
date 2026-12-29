@@ -27,8 +27,10 @@ export default function generatePath(currentApp, path, prependMountPath = false)
     path = urlObj.toString().split(window.location.origin)[1].substring(1);
   }
 
+  // The name of an app can contain characters that have a meaning in a URL
+  const appPath = `apps/${encodeURIComponent(currentApp.slug)}/${path}`;
   if (prependMountPath && MOUNT_PATH) {
-    return `${MOUNT_PATH}apps/${currentApp.slug}/${path}`;
+    return `${MOUNT_PATH}${appPath}`;
   }
-  return `/apps/${currentApp.slug}/${path}`;
+  return `/${appPath}`;
 }

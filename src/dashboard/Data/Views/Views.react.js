@@ -449,7 +449,7 @@ class Views extends TableView {
               url = '#';
             } else {
               url = value.isRelativeUrl
-                ? `apps/${this.context.slug}/${url}${value.urlQuery ? `?${new URLSearchParams(value.urlQuery).toString()}` : ''}`
+                ? `apps/${encodeURIComponent(this.context.slug)}/${url}${value.urlQuery ? `?${new URLSearchParams(value.urlQuery).toString()}` : ''}`
                 : url;
             }
             // Sanitize text

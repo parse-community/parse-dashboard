@@ -12,6 +12,7 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   AudioElement,
+  KeyValueElement,
   VideoElement,
 } from '../../components/AggregationPanel/AggregationPanelComponents';
 
@@ -196,5 +197,18 @@ describe('media preload', () => {
     render(<VideoElement url="https://example.com/a.mp4" />);
 
     expect(container.querySelector('video').hasAttribute('preload')).toBe(false);
+  });
+});
+
+describe('KeyValueElement', () => {
+  it('links to a page of an app with special characters in its name', () => {
+    const appName = '50%20 off? #1';
+    const item = { key: 'Owner', value: 'Alice', url: 'browser/_User', isRelativeUrl: true };
+
+    render(<KeyValueElement item={item} appName={appName} />);
+
+    // The page of the dashboard resolves relative links against its mount path
+    const { pathname, search, hash } = new URL(container.querySelector('a').getAttribute('href'), 'http://localhost/');
+    expect([decodeURIComponent(pathname), search, hash]).toEqual([`/apps/${appName}/${item.url}`, '', '']);
   });
 });

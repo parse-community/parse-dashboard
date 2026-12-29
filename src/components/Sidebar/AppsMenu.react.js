@@ -7,7 +7,7 @@
  */
 import AppBadge from 'components/AppBadge/AppBadge.react';
 import AppName from 'components/Sidebar/AppName.react';
-import html from 'lib/htmlString';
+import generatePath from 'lib/generatePath';
 import { Link } from 'react-router';
 import React from 'react';
 import styles from 'components/Sidebar/Sidebar.scss';
@@ -28,7 +28,7 @@ const AppsMenu = ({ apps, current, height, onSelect, onPinClick }) => (
         }
         return (
           <Link
-            to={html`/apps/${app.slug}/browser`}
+            to={generatePath(app, 'browser')}
             key={app.slug}
             className={styles.menuRow}
             onClick={onSelect.bind(null, current.slug)}
