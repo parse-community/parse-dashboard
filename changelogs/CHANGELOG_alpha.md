@@ -1,3 +1,10 @@
+## [10.0.3-alpha.2](https://github.com/parse-community/parse-dashboard/compare/10.0.3-alpha.1...10.0.3-alpha.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* Data browser stays empty if opened after pages like Views or Webhooks ([#3635](https://github.com/parse-community/parse-dashboard/issues/3635)) ([86896a6](https://github.com/parse-community/parse-dashboard/commit/86896a61dafffbd851611e512a8a8b86310497be))
+
 ## [10.0.3-alpha.1](https://github.com/parse-community/parse-dashboard/compare/10.0.2...10.0.3-alpha.1) (2026-12-29)
 
 
