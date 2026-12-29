@@ -321,10 +321,6 @@ class Browser extends DashboardView {
       this.action = new SidebarAction('Create a class', this.showCreateClass.bind(this));
     }
 
-    this.props.schema
-      .dispatch(ActionTypes.FETCH)
-      .then(() => this.handleFetchedSchema())
-      .catch(error => console.error(error));
     if (this.props.params.className) {
       this.prefetchData(this.props, this.context);
     }
@@ -332,12 +328,19 @@ class Browser extends DashboardView {
 
   componentDidMount() {
     this._isMounted = true;
+    const { params, schema } = this.props;
     const isLastLocationOpened = this.addLocation(this.props);
-    const classes = this.props.schema.data.get('classes');
-    if (!isLastLocationOpened && !this.props.params.className && classes) {
-      // React Router ignores a navigation until the mount is finished
-      queueMicrotask(() => this.redirectToFirstClass(classes));
-    }
+    // Not in componentWillMount, because React Router ignores a redirect before the mount
+    schema
+      .dispatch(ActionTypes.FETCH)
+      .then(data => {
+        // If the schema was already loaded, no new props arrive that lead to the first class
+        if (data === schema.data && !params.className && !isLastLocationOpened) {
+          this.redirectToFirstClass(data.get('classes'));
+        }
+        return this.handleFetchedSchema();
+      })
+      .catch(error => console.error(error));
     window.addEventListener('mouseup', this.onMouseUpRowCheckBox);
     get('/parse-dashboard-config.json').then(data => {
       this.setState({ configData: data });
@@ -465,7 +468,7 @@ class Browser extends DashboardView {
     this.setState({ selectedCellsCount, selectedData });
   }
 
-  // Opens the location where the data browser was left if the URL names no class, and returns true if it does
+  // Opens the last location if the URL names no class, and returns true if there is one
   addLocation({ params: { appId, className }, location }) {
     if (window.localStorage) {
       const currentSearch = location?.search;

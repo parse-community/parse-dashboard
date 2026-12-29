@@ -325,6 +325,12 @@ async function renderBrowser(options) {
 // Loads the schema of the app like other pages of the dashboard do
 const loadSchema = () => getStore('Schema').dispatch(ActionTypes.FETCH, {}, app);
 
+// Lets the schema of an app be fetched again, as it is after a minute
+function expireSchema(expiredApp) {
+  const schema = StateManager.getAppState('Schema', expiredApp);
+  StateManager.setAppState('Schema', expiredApp, schema.set('lastFetch', new Date(0)));
+}
+
 // The name of a class in the sidebar, followed by its row count
 const getSidebarEntry = name => document.querySelector(`a[title="${name}"]`).parentElement.textContent;
 
@@ -1438,6 +1444,38 @@ describe('Data browser', () => {
     expect(window.history.length).toBe(length);
   });
 
+  it('opens the first class if the schema is already loaded and the computer is slow', async () => {
+    showBrowserOfApps('/apps/App/config');
+    await waitFor(() => getByText('Config'));
+    await loadSchema();
+    // React pauses the rendering after every few components if each look at the clock takes a millisecond
+    let now = performance.now();
+    jest.spyOn(performance, 'now').mockImplementation(() => ++now);
+    // React warns about other components that are updated before they are mounted
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+
+    navigate('/apps/App/browser');
+
+    await waitFor(() => getByText(rows[0].name));
+  });
+
+  it('opens the first class that still exists if the loaded schema is older than a minute', async () => {
+    schemas._Audience = { ...schemas.Other, className: '_Audience' };
+    await loadSchema();
+    delete schemas._Audience;
+    expireSchema(app);
+    const held = (heldSchemas = []);
+
+    showBrowser({ path: '/apps/App/browser' });
+    await waitFor(() => expect(held).not.toHaveLength(0));
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(held).toHaveLength(1);
+    heldSchemas = null;
+    held.forEach(release => release());
+
+    await waitFor(() => getByText(rows[0].name));
+  });
+
   it('stays at the class that the URL names if the schema is already loaded', async () => {
     await loadSchema();
     window.history.pushState(null, '', '/apps/App/browser/Other');
@@ -1447,6 +1485,21 @@ describe('Data browser', () => {
     await new Promise(resolve => setTimeout(resolve, 50));
 
     expect(window.location.pathname).toBe('/apps/App/browser/Other');
+  });
+
+  it('does not open the first class if the data browser was left while the schema was loading', async () => {
+    await loadSchema();
+    expireSchema(app);
+    const held = (heldSchemas = []);
+    showBrowserOfApps('/apps/App/browser');
+    await waitFor(() => expect(held).not.toHaveLength(0));
+    navigate('/apps/App/config');
+    await waitFor(() => getByText('Config'));
+
+    held.forEach(release => release());
+    await new Promise(resolve => setTimeout(resolve, 50));
+
+    expect(pathname).toBe('/apps/App/config');
   });
 
   describe('the last opened location', () => {
@@ -1778,12 +1831,6 @@ describe('Data browser', () => {
     // The class Item of the second app has one row and can only be read
     const secondItem = '1 object • Public Read enabled';
 
-    // Lets the schema of the second app be fetched again, as it is after a minute
-    function expireSchema() {
-      const schema = StateManager.getAppState('Schema', secondApp);
-      StateManager.setAppState('Schema', secondApp, schema.set('lastFetch', new Date(0)));
-    }
-
     it('keeps its classes when the app that was opened before answers late', async () => {
       const held = (heldSchemas = []);
       showBrowserOfApps('/apps/App/browser/Item');
@@ -1818,7 +1865,7 @@ describe('Data browser', () => {
       await waitFor(() => getByText(secondItem));
       navigate('/apps/App/browser/Item');
       await waitFor(() => getByText(`${rows.length} objects • Public Read and Write enabled`));
-      expireSchema();
+      expireSchema(secondApp);
       const held = (heldSchemas = []);
 
       navigate('/apps/SecondApp/browser/Item');
@@ -1878,7 +1925,7 @@ describe('Data browser', () => {
       navigate('/apps/App/browser/Item');
       await waitFor(() => expect(held).not.toHaveLength(0));
       heldCounts = null;
-      expireSchema();
+      expireSchema(secondApp);
       const heldSchemasOfSecondApp = (heldSchemas = []);
 
       navigate('/apps/SecondApp/browser/Item');
@@ -1897,7 +1944,7 @@ describe('Data browser', () => {
       navigate('/apps/App/browser/Item');
       await waitFor(() => expect(getSidebarEntry('Item')).toBe(`Item${uncounted}`));
       countError = null;
-      expireSchema();
+      expireSchema(secondApp);
       const held = (heldSchemas = []);
 
       navigate('/apps/SecondApp/browser/Item');
