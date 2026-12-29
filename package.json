@@ -41,6 +41,7 @@
     "@babel/runtime-corejs3": "7.29.2",
     "@graphiql/toolkit": "0.12.1",
     "@microlink/react-json-view": "1.31.40",
+    "ace-builds": "1.41.0",
     "bcryptjs": "3.0.3",
     "body-parser": "2.4.0",
     "chart.js": "4.5.1",
