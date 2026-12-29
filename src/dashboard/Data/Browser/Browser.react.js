@@ -325,16 +325,19 @@ class Browser extends DashboardView {
       .dispatch(ActionTypes.FETCH)
       .then(() => this.handleFetchedSchema())
       .catch(error => console.error(error));
-    if (!this.props.params.className && this.props.schema.data.get('classes')) {
-      this.redirectToFirstClass(this.props.schema.data.get('classes'));
-    } else if (this.props.params.className) {
+    if (this.props.params.className) {
       this.prefetchData(this.props, this.context);
     }
   }
 
   componentDidMount() {
     this._isMounted = true;
-    this.addLocation(this.props);
+    const isLastLocationOpened = this.addLocation(this.props);
+    const classes = this.props.schema.data.get('classes');
+    if (!isLastLocationOpened && !this.props.params.className && classes) {
+      // React Router ignores a navigation until the mount is finished
+      queueMicrotask(() => this.redirectToFirstClass(classes));
+    }
     window.addEventListener('mouseup', this.onMouseUpRowCheckBox);
     get('/parse-dashboard-config.json').then(data => {
       this.setState({ configData: data });
@@ -462,6 +465,7 @@ class Browser extends DashboardView {
     this.setState({ selectedCellsCount, selectedData });
   }
 
+  // Opens the location where the data browser was left if the URL names no class, and returns true if it does
   addLocation({ params: { appId, className }, location }) {
     if (window.localStorage) {
       const currentSearch = location?.search;
@@ -491,6 +495,7 @@ class Browser extends DashboardView {
             this.props.navigate(pathname);
           }.bind(this)
         );
+        return true;
       }
     }
   }

@@ -16,7 +16,9 @@ import { BrowserRouter, MemoryRouter, Outlet, Route, Routes, useLocation, useNav
 import Parse from 'parse';
 import * as AJAX from '../AJAX';
 import ParseApp from '../ParseApp';
+import { ActionTypes } from '../stores/SchemaStore';
 import * as StateManager from '../stores/StateManager';
+import { getStore } from '../stores/StoreManager';
 import { CurrentApp } from '../../context/currentApp';
 import { click, dispatchMouseEvent, enterText, getByText, waitFor } from './domHelpers';
 
@@ -319,6 +321,9 @@ async function renderBrowser(options) {
   // The count and the permissions are loaded after the rows
   await waitFor(() => getByText(`${rows.length} objects • Public Read and Write enabled`));
 }
+
+// Loads the schema of the app like other pages of the dashboard do
+const loadSchema = () => getStore('Schema').dispatch(ActionTypes.FETCH, {}, app);
 
 // The name of a class in the sidebar, followed by its row count
 const getSidebarEntry = name => document.querySelector(`a[title="${name}"]`).parentElement.textContent;
@@ -1422,6 +1427,28 @@ describe('Data browser', () => {
     });
   });
 
+  it('opens the first class in place of a URL without a class if the schema is already loaded', async () => {
+    await loadSchema();
+    window.history.pushState(null, '', '/apps/App/browser');
+    const { length } = window.history;
+
+    await renderBrowser({ Router: BrowserRouter });
+
+    expect(window.location.pathname).toBe('/apps/App/browser/Item');
+    expect(window.history.length).toBe(length);
+  });
+
+  it('stays at the class that the URL names if the schema is already loaded', async () => {
+    await loadSchema();
+    window.history.pushState(null, '', '/apps/App/browser/Other');
+
+    showBrowser({ Router: BrowserRouter });
+    await waitFor(() => getByText('0 objects • Public Read and Write enabled'));
+    await new Promise(resolve => setTimeout(resolve, 50));
+
+    expect(window.location.pathname).toBe('/apps/App/browser/Other');
+  });
+
   describe('the last opened location', () => {
     const getUrl = () => window.location.pathname + window.location.search;
 
@@ -1451,6 +1478,20 @@ describe('Data browser', () => {
       await waitFor(() => expect(getUrl()).toBe('/apps/App/browser/Item?limit=10'));
     });
 
+    it('is opened without the first class before it if the schema is already loaded', async () => {
+      await loadSchema();
+      rememberLocation('/apps/App/browser/Other');
+      window.history.pushState(null, '', '/apps/App/browser');
+      const replaceState = jest.spyOn(window.history, 'replaceState');
+
+      showBrowser({ Router: BrowserRouter });
+      await waitFor(() => expect(getUrl()).toBe('/apps/App/browser/Other'));
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      expect(getUrl()).toBe('/apps/App/browser/Other');
+      expect(replaceState.mock.calls.flat()).not.toContain('/apps/App/browser/Item');
+    });
+
     it('is not opened if the page crashed there', async () => {
       root.unmount();
       root = createRoot(container, rootOptions);
@@ -1472,7 +1513,7 @@ describe('Data browser', () => {
       await waitFor(() => getByText('Create a class'));
       await new Promise(resolve => setTimeout(resolve, 50));
 
-      expect(getUrl()).toBe('/apps/App/browser');
+      expect(getUrl()).toBe('/apps/App/browser/Item');
     });
   });
 
