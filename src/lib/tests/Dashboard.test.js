@@ -164,16 +164,19 @@ describe('Dashboard', () => {
     await waitFor(() => getByText('Oh no, we can\'t find that page!'));
   });
 
-  it('does not fail for an address with an app name that can not be decoded', async () => {
-    apps = [createApp('App')];
-    const find = jest.spyOn(AppsManager, 'findAppBySlugOrName');
+  it.each(['/apps/Unknown', '/apps/Unknown/browser/Item', '/apps/50%/browser'])(
+    'replaces the address %s of an unknown app with the list of apps',
+    async path => {
+      apps = [createApp('App')];
+      const { length } = window.history;
 
-    showDashboard('/apps/50%/browser');
+      showDashboard(path);
 
-    // No app is found, so that there is nothing on the page to wait for
-    await waitFor(() => expect(find).toHaveBeenCalled());
-    expect(errors).toEqual([]);
-  });
+      await waitForText('App');
+      expect(getPath()).toBe('/apps');
+      expect(window.history.length).toBe(length);
+    }
+  );
 
   describe('an app with special characters in its name', () => {
     // An apostrophe, which HTML escapes, and characters that end the path of a URL or are decoded in it
