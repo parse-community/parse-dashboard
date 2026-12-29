@@ -1,3 +1,10 @@
+## [10.0.2-alpha.5](https://github.com/parse-community/parse-dashboard/compare/10.0.2-alpha.4...10.0.2-alpha.5) (2026-12-29)
+
+
+### Bug Fixes
+
+* App with special characters in its name can't be opened ([#3628](https://github.com/parse-community/parse-dashboard/issues/3628)) ([66183c5](https://github.com/parse-community/parse-dashboard/commit/66183c5078b0b5b1a6b6342d2737d4fb4441dca3))
+
 ## [10.0.2-alpha.4](https://github.com/parse-community/parse-dashboard/compare/10.0.2-alpha.3...10.0.2-alpha.4) (2026-12-26)
 
 
