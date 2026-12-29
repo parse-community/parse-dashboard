@@ -12,10 +12,11 @@ import './polyfillTextEncoder';
 import React from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, MemoryRouter, Route, Routes } from 'react-router';
+import { BrowserRouter, MemoryRouter, Outlet, Route, Routes, useLocation, useNavigate, useParams } from 'react-router';
 import Parse from 'parse';
 import * as AJAX from '../AJAX';
 import ParseApp from '../ParseApp';
+import * as StateManager from '../stores/StateManager';
 import { CurrentApp } from '../../context/currentApp';
 import { click, dispatchMouseEvent, enterText, getByText, waitFor } from './domHelpers';
 
@@ -29,6 +30,12 @@ jest.mock('react-dnd', () => ({
 jest.mock('react-dnd-html5-backend', () => ({ HTML5Backend: {} }));
 // The test setup only reads class names that come right before a `{`, which these don't
 jest.mock('../../components/ScrollHint/ScrollHint.scss', () => ({ scrollHint: 'scrollHint', active: 'active' }));
+// jsdom does not implement innerText, with which the text of a clicked suggestion is read
+Object.defineProperty(window.HTMLElement.prototype, 'innerText', {
+  get() {
+    return this.textContent;
+  },
+});
 
 const copy = require('copy-to-clipboard');
 const Browser = require('../../dashboard/Data/Browser/Browser.react').default;
@@ -60,16 +67,34 @@ let config;
 let changedAppId;
 // The changes of rows that were sent to the server
 let savedRows;
+// The number of rows that the server created
+let createdCount;
+// The name of the rows that the server refuses to create as duplicates, or null to create every row
+let duplicateName;
+const duplicateError = 'A duplicate value was provided.';
 // Callbacks that release the rows that are held back, or an error instead of them, or null to hold back none
 let heldResponses;
-// Callbacks that release the counts that are held back, or null to hold back none, and the error of counts
+// Callbacks that release the counts that are held back and name their app, or null to hold back none, and the error
+// of counts
 let heldCounts;
 let countError;
+const serverError = new Parse.Error(Parse.Error.INTERNAL_SERVER_ERROR, 'Server error.');
+// Callbacks that release the schemas that are held back, or null to hold back none
+let heldSchemas;
+// A second app, and the schemas on its server, where every class has one row
+let secondApp;
+let secondSchemas;
+// The function that opens a URL of an app, and the path that is open
+let navigate;
+let pathname;
 // Errors that are thrown in event listeners
 let errors;
 // The error of the server when a schema is changed, or null if it is changed
 let schemaError;
 const readOnlyError = 'read-only masterKey isn\'t allowed to update a schema.';
+// What is shown in place of a row count while the rows are counted, and if they can't be counted
+const counting = '...';
+const uncounted = '?';
 // The callbacks of the intersection observers
 let observers;
 
@@ -83,8 +108,8 @@ let exportError;
 // Whether the last batch of an export was answered
 let isExportLoaded;
 
-// The rows of the class Item that match an ID, a relation and conditions like `{ count: { $gt: 1 } }` at any level of
-// the query, also the rows after an ID by which objects are exported in batches
+// The rows of the class Item that match an ID or a list of IDs, a relation and conditions like
+// `{ count: { $gt: 1 } }` at any level of the query, also the rows after an ID by which objects are exported in batches
 function getMatchingRows(where) {
   const json = JSON.stringify(where);
   const limit = json.match(/"count":\{"\$gt":(\d+)\}/)?.[1];
@@ -93,11 +118,27 @@ function getMatchingRows(where) {
   return rows.filter(
     ({ objectId, count }) =>
       (typeof where.objectId !== 'string' || objectId === where.objectId) &&
+      (!where.objectId?.$in || where.objectId.$in.includes(objectId)) &&
       (typeof where.objectId?.$gt !== 'string' || objectId > where.objectId.$gt) &&
       (!limit || count > Number(limit)) &&
       (!maximum || count < Number(maximum)) &&
       (!owner || relations[`${owner}.${key}`].includes(objectId))
   );
+}
+
+// The answers of the server for a row of the class Item that is created or deleted, as they are in a batch
+function createRow(row) {
+  if (row.name === duplicateName) {
+    return { error: { code: Parse.Error.DUPLICATE_VALUE, error: duplicateError } };
+  }
+  const objectId = `new${++createdCount}`;
+  rows.push({ ...row, objectId });
+  return { success: { objectId, createdAt: new Date().toISOString() } };
+}
+
+function deleteRow(path) {
+  rows = rows.filter(({ objectId }) => !path.endsWith(`/${objectId}`));
+  return { success: {} };
 }
 
 // Answers the requests of the Parse SDK like Parse Server does
@@ -106,14 +147,33 @@ async function request(method, path, data) {
   // Every response arrives in a task of its own
   await new Promise(resolve => setTimeout(resolve));
   const [route, className] = path.split('/');
+  const isSecondApp = appId === secondApp.applicationId;
+  if (route === 'schemas' && method === 'GET') {
+    // The server answers with the schemas that it has when the request arrives
+    const results = Object.values(isSecondApp ? secondSchemas : schemas);
+    if (heldSchemas) {
+      await new Promise(resolve => heldSchemas.push(resolve));
+    }
+    return { results };
+  }
   // Queries for counts and for the settings of the dashboard are never held back
-  if (route === 'classes' && data.count) {
+  if (route === 'classes' && method === 'GET' && data.count) {
     if (heldCounts) {
-      await new Promise(resolve => heldCounts.push(resolve));
+      await new Promise(resolve => heldCounts.push(Object.assign(resolve, { isSecondApp })));
     }
     if (countError) {
       throw countError;
     }
+  }
+  if (isSecondApp) {
+    if (route === 'classes' && method === 'GET') {
+      const results = secondSchemas[className] ? [{ objectId: 'idZ', name: 'Z' }] : [];
+      return data.count ? { results: [], count: results.length } : { results };
+    }
+    if (route === 'config' && method === 'GET') {
+      return { params: { secondList: ['z'] }, masterKeyOnly: {} };
+    }
+    throw new Error(`Unexpected request ${method} ${path} to the second app`);
   }
   if (route === 'classes' && schemas[className] && !data.count && heldResponses) {
     const error = await new Promise(resolve => heldResponses.push(resolve));
@@ -125,6 +185,21 @@ async function request(method, path, data) {
     savedRows.push({ [path.split('/')[2]]: data });
     return { updatedAt: new Date().toISOString() };
   }
+  if (route === 'batch') {
+    return data.requests.map(batched => {
+      if (!batched.path.includes('/classes/Item') || !['POST', 'DELETE'].includes(batched.method)) {
+        throw new Error(`Unexpected request ${batched.method} ${batched.path} in a batch`);
+      }
+      return batched.method === 'DELETE' ? deleteRow(batched.path) : createRow(batched.body);
+    });
+  }
+  if (path === 'classes/Item' && method === 'POST') {
+    const { success, error } = createRow(data);
+    if (error) {
+      throw new Parse.Error(error.code, error.error);
+    }
+    return success;
+  }
   if (route === 'aggregate' && data.distinct) {
     // Parse Server returns the distinct values without null, and pointers as JSON
     const values = rows.map(row => row[data.distinct]).filter(value => value != null);
@@ -135,9 +210,6 @@ async function request(method, path, data) {
     return { result: 'Done' };
   }
   if (route === 'schemas') {
-    if (method === 'GET') {
-      return { results: Object.values(schemas) };
-    }
     if (schemaError) {
       throw new Parse.Error(Parse.Error.OPERATION_FORBIDDEN, schemaError);
     }
@@ -186,7 +258,7 @@ async function request(method, path, data) {
       return { result: true };
     }
     // Another app is opened while the config is fetched
-    Parse.initialize('otherApp');
+    Parse.initialize('unknownApp');
     return JSON.parse(JSON.stringify(config));
   }
   throw new Error(`Unexpected request ${method} ${path}`);
@@ -214,11 +286,49 @@ function showBrowser({ Router = MemoryRouter, path = '/apps/App/browser/Item' } 
   );
 }
 
+// Provides the app that the URL names, like the dashboard does
+function AppOfUrl() {
+  navigate = useNavigate();
+  pathname = useLocation().pathname;
+  const current = useParams().appId === 'App' ? app : secondApp;
+  current.setParseKeys();
+  return (
+    <CurrentApp.Provider value={current}>
+      <Outlet />
+    </CurrentApp.Provider>
+  );
+}
+
+function showBrowserOfApps(path) {
+  root.render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/apps/:appId" element={<AppOfUrl />}>
+          <Route path="browser/:className" element={<Browser />} />
+          <Route path="browser" element={<Browser />} />
+          <Route path="config" element={<div>Config</div>} />
+        </Route>
+      </Routes>
+    </MemoryRouter>
+  );
+}
+
 async function renderBrowser(options) {
   showBrowser(options);
   await waitFor(() => getByText(rows[0].name));
   // The count and the permissions are loaded after the rows
   await waitFor(() => getByText(`${rows.length} objects • Public Read and Write enabled`));
+}
+
+// The name of a class in the sidebar, followed by its row count
+const getSidebarEntry = name => document.querySelector(`a[title="${name}"]`).parentElement.textContent;
+
+// Ticks the row with the name
+function selectRow(name) {
+  const row = [...container.querySelectorAll('.tableRow')].find(
+    element => element.textContent.match(/[ABC]/)?.[0] === name
+  );
+  dispatchMouseEvent(row.querySelector('input[type="checkbox"]'), 'click');
 }
 
 function pressKey(keyCode, options) {
@@ -253,9 +363,24 @@ beforeEach(() => {
   relations = {};
   isRejected = false;
   savedRows = [];
+  createdCount = 0;
+  duplicateName = null;
   heldResponses = null;
   heldCounts = null;
   countError = null;
+  heldSchemas = null;
+  secondSchemas = {
+    Item: {
+      className: 'Item',
+      fields: { objectId: { type: 'String' }, name: { type: 'String' } },
+      classLevelPermissions: { ...publicPermissions(), create: {}, update: {}, delete: {} },
+    },
+    Extra: {
+      className: 'Extra',
+      fields: { objectId: { type: 'String' }, name: { type: 'String' } },
+      classLevelPermissions: publicPermissions(),
+    },
+  };
   exportError = null;
   isExportLoaded = false;
   errors = [];
@@ -283,6 +408,7 @@ beforeEach(() => {
     },
   };
   app = new ParseApp(appConfig);
+  secondApp = new ParseApp({ ...appConfig, appName: 'SecondApp', appId: `secondApp${appCount}` });
   jest.spyOn(Parse.CoreManager.getRESTController(), 'request').mockImplementation(request);
   jest.spyOn(AJAX, 'get').mockResolvedValue({ apps: [appConfig] });
   jest.spyOn(AJAX, 'abortableGet').mockReturnValue({ promise: Promise.resolve({}) });
@@ -427,6 +553,86 @@ describe('Data browser', () => {
       expect([...document.querySelectorAll('.suggestions li')].map(({ textContent }) => textContent)).toEqual(
         suggestions
       );
+    });
+
+    // Opens the dialog and clicks a suggestion of its field to add a row, and returns that field
+    async function clickSuggestion(dialog, text) {
+      await click('Security');
+      await click(dialog);
+      const input = await waitFor(() => getByText(`Edit ${dialog}`) && document.querySelector('input[role="combobox"]'));
+      input.focus();
+      const suggestion = await waitFor(() => {
+        const item = [...document.querySelectorAll('.suggestions li')].find(({ textContent }) => textContent === text);
+        if (!item) {
+          throw new Error(`No suggestion ${text}`);
+        }
+        return item;
+      });
+      dispatchMouseEvent(suggestion, 'mousedown');
+      dispatchMouseEvent(suggestion, 'click');
+      return input;
+    }
+
+    const userFieldHint = 'Only users pointed to by this field';
+
+    it.each([
+      ['Class Level Permissions', 'author', userFieldHint, 'Save CLP', permissions => permissions.get.pointerFields, ['author']],
+      ['Protected Fields', 'userField:author', userFieldHint, 'Save', permissions => permissions.protectedFields['userField:author'], []],
+      ['Protected Fields', 'authenticated', 'Applies to any logged user', 'Save', permissions => permissions.protectedFields.authenticated, []],
+    ])(
+      'adds a row in the dialog %s when the suggestion %s is clicked',
+      async (dialog, suggestion, hint, save, getSaved, saved) => {
+        await renderBrowser();
+
+        const input = await clickSuggestion(dialog, suggestion);
+
+        await waitFor(() => getByText(hint));
+        expect(input.value).toBe('');
+        await click(save);
+        await waitFor(() => expect(getSaved(schemas.Item.classLevelPermissions)).toEqual(saved));
+      }
+    );
+
+    it.each(['Class Level Permissions', 'Protected Fields'])(
+      'only completes the text for the suggested prefix that is clicked in the dialog %s',
+      async dialog => {
+        await renderBrowser();
+
+        const input = await clickSuggestion(dialog, 'role:');
+
+        await waitFor(() => expect(input.value).toBe('role:'));
+        // A role without a name is not looked up
+        const { calls } = Parse.CoreManager.getRESTController().request.mock;
+        expect(calls.filter(([, path]) => path === 'classes/_Role')).toEqual([]);
+      }
+    );
+
+    describe('a user field that has a row in the dialog Class Level Permissions', () => {
+      let input;
+
+      beforeEach(async () => {
+        schemas.Item.classLevelPermissions.get.pointerFields = ['author'];
+        await renderBrowser();
+        await openPermissions();
+        input = document.querySelector('input[role="combobox"]');
+        input.focus();
+        await waitFor(() => expect(document.querySelectorAll('.suggestions li').length).toBeGreaterThan(0));
+      });
+
+      it('is not suggested again', () => {
+        expect([...document.querySelectorAll('.suggestions li')].map(({ textContent }) => textContent)).toEqual([
+          'role:',
+        ]);
+      });
+
+      it('is not added again when it is entered', async () => {
+        enterText(input, 'author');
+        await waitFor(() => expect(input.value).toBe('author'));
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true }));
+
+        await waitFor(() => getByText('You already have a row for this object'));
+        expect([...document.querySelectorAll('p')].filter(({ textContent }) => textContent === userFieldHint)).toHaveLength(1);
+      });
     });
 
     it('shows the error if the fields can not be saved, and keeps the saved fields', async () => {
@@ -1023,13 +1229,6 @@ describe('Data browser', () => {
         .filter(call => call[1] === path)
         .map(([, , data]) => data);
 
-    function selectRow(name) {
-      const row = [...container.querySelectorAll('.tableRow')].find(
-        element => element.textContent.match(/[ABC]/)?.[0] === name
-      );
-      dispatchMouseEvent(row.querySelector('input[type="checkbox"]'), 'click');
-    }
-
     it('show page size 100 if a smaller page size was remembered', async () => {
       window.localStorage.setItem('browserLimit', '2');
       showRelation({ Router: BrowserRouter });
@@ -1123,7 +1322,7 @@ describe('Data browser', () => {
     it('are estimated as unknown for an export of all rows if they can not be counted', async () => {
       showRelation({ filter: { class: 'Item', field: 'count', constraint: 'gt', compareTo: 1 } });
       await waitFor(() => getByText('2 objects'));
-      countError = new Parse.Error(Parse.Error.INTERNAL_SERVER_ERROR, 'Server error.');
+      countError = serverError;
 
       await click('Data');
       await click('Export all rows');
@@ -1207,6 +1406,20 @@ describe('Data browser', () => {
 
       await waitFor(() => getByText('No rows of this relation match the filter.'));
     });
+
+    it('keep the row count of their class unknown when one is created', async () => {
+      // The rows of the classes are never counted
+      jest.spyOn(app, 'getClassCount').mockReturnValue(new Promise(() => {}));
+      showRelation();
+      await waitFor(() => getByText('3 objects'));
+      await click('Edit');
+      await click('Create Item and attach');
+
+      await click('Add');
+
+      await waitFor(() => getByText('4 objects'));
+      expect(getSidebarEntry('Item')).toBe(`Item${counting}`);
+    });
   });
 
   describe('the last opened location', () => {
@@ -1260,6 +1473,490 @@ describe('Data browser', () => {
       await new Promise(resolve => setTimeout(resolve, 50));
 
       expect(getUrl()).toBe('/apps/App/browser');
+    });
+  });
+
+  describe('the row count of a class in the sidebar', () => {
+    it('stays when the first class is opened while other classes are still counted', async () => {
+      // The list of apps counts the rows of some classes before an app is opened
+      await app.getClassCount('Item');
+      const held = (heldCounts = []);
+      showBrowser({ path: '/apps/App/browser' });
+      await waitFor(() => getByText(rows[0].name));
+      await waitFor(() => expect(held).not.toHaveLength(0));
+
+      held.forEach(release => release());
+      await waitFor(() => expect(getSidebarEntry('Other')).toBe('Other0'));
+
+      expect(getSidebarEntry('Item')).toBe(`Item${rows.length}`);
+    });
+
+    it('is not the one of the app that was opened before while the rows are counted', async () => {
+      showBrowserOfApps('/apps/App/browser/Item');
+      await waitFor(() => expect(getSidebarEntry('Item')).toBe(`Item${rows.length}`));
+      heldCounts = [];
+
+      navigate('/apps/SecondApp/browser/Item');
+
+      await waitFor(() => expect(getSidebarEntry('Item')).toBe(`Item${counting}`));
+    });
+
+    it('is a question mark if the rows can not be counted', async () => {
+      countError = serverError;
+      // The error is logged
+      jest.spyOn(console, 'error').mockImplementation(() => {});
+
+      showBrowser();
+
+      await waitFor(() => expect(getSidebarEntry('Item')).toBe(`Item${uncounted}`));
+      expect(console.error).toHaveBeenCalledWith('Failed to fetch class counts', countError);
+    });
+
+    it('is still marked as counted when the rows of another class can not be counted', async () => {
+      countError = serverError;
+      jest.spyOn(console, 'error').mockImplementation(() => {});
+      const held = (heldCounts = []);
+      showBrowser();
+      await waitFor(() => expect(held).toHaveLength(2));
+
+      // The classes are counted in the order of the schema, so the first count is the one of Item
+      held[0]();
+      await waitFor(() => expect(getSidebarEntry('Item')).toBe(`Item${uncounted}`));
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      expect(getSidebarEntry('Other')).toBe(`Other${counting}`);
+    });
+
+    it('is marked as counted when rows that could not be counted are counted again', async () => {
+      countError = serverError;
+      jest.spyOn(console, 'error').mockImplementation(() => {});
+      showBrowserOfApps('/apps/App/browser/Item');
+      await waitFor(() => expect(getSidebarEntry('Item')).toBe(`Item${uncounted}`));
+      countError = null;
+      heldCounts = [];
+
+      // Without a class in the URL a class is opened, for which the classes are counted again
+      navigate('/apps/App/browser');
+
+      await waitFor(() => expect(getSidebarEntry('Item')).toBe(`Item${counting}`));
+    });
+
+    it('is not the mark of a count of the app that was opened before that fails afterwards', async () => {
+      countError = serverError;
+      jest.spyOn(console, 'error').mockImplementation(() => {});
+      const held = (heldCounts = []);
+      showBrowserOfApps('/apps/App/browser/Item');
+      await waitFor(() => expect(held).not.toHaveLength(0));
+      navigate('/apps/SecondApp/browser/Item');
+      await waitFor(() => expect(held.some(release => release.isSecondApp)).toBe(true));
+
+      held.filter(release => !release.isSecondApp).forEach(release => release());
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      expect(getSidebarEntry('Item')).toBe(`Item${counting}`);
+    });
+
+    describe('that is unknown', () => {
+      // Opens the class Item, whose counts are held back
+      async function showClass() {
+        heldCounts = [];
+        showBrowser();
+        await waitFor(() => getByText(rows[0].name));
+      }
+
+      it('stays unknown when a row is deleted', async () => {
+        await showClass();
+        selectRow('A');
+        await click('Edit');
+        await click('Delete this row');
+
+        await click('Delete');
+
+        await waitFor(() => getByText('Item with id \'idA\' deleted'));
+        expect(getSidebarEntry('Item')).toBe(`Item${counting}`);
+      });
+
+      it('stays unknown when a row is added', async () => {
+        await showClass();
+        await click('Edit');
+        await click('Add a row');
+
+        await click('Add');
+
+        await waitFor(() => getByText(`Item with id '${rows.at(-1).objectId}' created`));
+        expect(getSidebarEntry('Item')).toBe(`Item${counting}`);
+      });
+
+      it('stays unknown when a row is cloned', async () => {
+        await showClass();
+        const { length } = rows;
+        selectRow('A');
+        await click('Edit');
+        await click('Clone this row');
+
+        await click('Clone');
+
+        await waitFor(() => expect(container.querySelectorAll('.tableRow')).toHaveLength(length + 1));
+        expect(getSidebarEntry('Item')).toBe(`Item${counting}`);
+      });
+
+      it('stays unknown when only some of the rows can be cloned', async () => {
+        duplicateName = 'A';
+        await showClass();
+        selectRow('A');
+        selectRow('B');
+        await click('Edit');
+        await click('Clone these rows');
+
+        await click('Clone');
+
+        await waitFor(() => getByText(duplicateError));
+        expect(getSidebarEntry('Item')).toBe(`Item${counting}`);
+      });
+
+      it('stays unknown when a row is cloned that could not be cloned before', async () => {
+        duplicateName = 'A';
+        await showClass();
+        selectRow('A');
+        await click('Edit');
+        await click('Clone this row');
+        await click('Clone');
+        await waitFor(() => getByText(duplicateError));
+        duplicateName = null;
+
+        // The clone that the server refused is listed with a button to clone it
+        await click('Clone');
+
+        await waitFor(() => getByText(`Item with id '${rows.at(-1).objectId}' created`));
+        expect(getSidebarEntry('Item')).toBe(`Item${counting}`);
+      });
+    });
+  });
+
+  describe('the footer of a class with an unknown row count', () => {
+    // The text of the footer without the page sizes
+    function getFooter() {
+      const footer = container.querySelector('select').parentElement.cloneNode(true);
+      footer.querySelector('select').remove();
+      return footer.textContent;
+    }
+
+    // The name of the first row of the table
+    const getFirstName = () =>
+      [...container.querySelector('.tableRow').querySelectorAll('*')]
+        .map(element => element.textContent)
+        .find(text => /^name \d+$/.test(text));
+
+    // Opens a page of the class, whose counts are held back
+    function showPage(search) {
+      rows = Array.from({ length: 25 }, (_, i) => ({ objectId: `id${i}`, name: `name ${i}`, count: i }));
+      heldCounts = [];
+      window.history.pushState(null, '', `/apps/App/browser/Item${search}`);
+      showBrowser({ Router: BrowserRouter });
+    }
+
+    it('shows "..." in place of the number of objects and of pages while the rows are counted', async () => {
+      showPage('?limit=10');
+      await waitFor(() => getByText(rows[0].name));
+
+      expect(getFooter()).toBe(`${counting} objects|per page|Objects 1 to 10Pageof ${counting}|⬅︎⮕`);
+    });
+
+    it('shows "?" in place of these numbers if the rows can not be counted', async () => {
+      countError = serverError;
+      // The error is logged
+      jest.spyOn(console, 'error').mockImplementation(() => {});
+      showPage('?limit=10');
+      await waitFor(() => expect(heldCounts).not.toHaveLength(0));
+
+      heldCounts.forEach(release => release());
+
+      await waitFor(() => expect(getFooter()).toBe(`${uncounted} objects|per page|Objects 1 to 10Pageof ${uncounted}|⬅︎⮕`));
+    });
+
+    it('shows the objects of a later page', async () => {
+      showPage('?skip=10&limit=10');
+      await waitFor(() => getByText(rows[10].name));
+
+      expect(getFooter()).toBe(`${counting} objects|per page|Objects 11 to 20Pageof ${counting}|⬅︎⮕`);
+    });
+
+    it('ends the range at the last row of a page that is not full', async () => {
+      showPage('?skip=20&limit=10');
+      await waitFor(() => getByText(rows[20].name));
+
+      expect(getFooter()).toBe(`${counting} objects|per page|Objects 21 to ${rows.length}Pageof ${counting}|⬅︎⮕`);
+    });
+
+    it('opens the next page', async () => {
+      showPage('?limit=10');
+      await waitFor(() => getByText(rows[0].name));
+
+      await click('⮕');
+
+      await waitFor(() => expect(window.location.search).toBe('?skip=10&limit=10'));
+      await waitFor(() => expect(getFirstName()).toBe(rows[10].name));
+    });
+
+    it('opens the previous page', async () => {
+      showPage('?skip=20&limit=10');
+      await waitFor(() => getByText(rows[20].name));
+
+      await click('⬅︎');
+
+      await waitFor(() => expect(window.location.search).toBe('?skip=10&limit=10'));
+      await waitFor(() => expect(getFirstName()).toBe(rows[10].name));
+    });
+
+    it('opens the page that is entered', async () => {
+      showPage('?limit=10');
+      await waitFor(() => getByText(rows[0].name));
+      const field = [...container.querySelectorAll('input[type="text"]')].pop();
+
+      enterText(field, '3');
+      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+
+      await waitFor(() => expect(window.location.search).toBe('?skip=20&limit=10'));
+      await waitFor(() => expect(getFirstName()).toBe(rows[20].name));
+    });
+
+    it('leads back from a page after the last one once the rows are counted', async () => {
+      showPage('?skip=40&limit=10');
+      await waitFor(() => getByText('No data to display'));
+      await waitFor(() => expect(heldCounts).not.toHaveLength(0));
+      heldCounts.forEach(release => release());
+      await waitFor(() => getByText(`${rows.length} objects`));
+
+      await click('⬅︎');
+
+      await waitFor(() => expect(window.location.search).toBe('?skip=30&limit=10'));
+    });
+  });
+
+  describe('another app that is opened', () => {
+    // The class Item of the second app has one row and can only be read
+    const secondItem = '1 object • Public Read enabled';
+
+    // Lets the schema of the second app be fetched again, as it is after a minute
+    function expireSchema() {
+      const schema = StateManager.getAppState('Schema', secondApp);
+      StateManager.setAppState('Schema', secondApp, schema.set('lastFetch', new Date(0)));
+    }
+
+    it('keeps its classes when the app that was opened before answers late', async () => {
+      const held = (heldSchemas = []);
+      showBrowserOfApps('/apps/App/browser/Item');
+      await waitFor(() => expect(held).not.toHaveLength(0));
+      heldSchemas = null;
+      navigate('/apps/SecondApp/browser/Item');
+      await waitFor(() => getByText('Extra'));
+
+      held.forEach(release => release());
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      getByText('Extra');
+      expect(() => getByText('Other')).toThrow();
+    });
+
+    it('keeps its permissions when the app that was opened before answers late', async () => {
+      const held = (heldSchemas = []);
+      showBrowserOfApps('/apps/App/browser/Item');
+      await waitFor(() => expect(held).not.toHaveLength(0));
+      heldSchemas = null;
+      navigate('/apps/SecondApp/browser/Item');
+      await waitFor(() => getByText(secondItem));
+
+      held.forEach(release => release());
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      getByText(secondItem);
+    });
+
+    it('does not show the permissions of the app that was opened before while its schema is fetched again', async () => {
+      showBrowserOfApps('/apps/SecondApp/browser/Item');
+      await waitFor(() => getByText(secondItem));
+      navigate('/apps/App/browser/Item');
+      await waitFor(() => getByText(`${rows.length} objects • Public Read and Write enabled`));
+      expireSchema();
+      const held = (heldSchemas = []);
+
+      navigate('/apps/SecondApp/browser/Item');
+      await waitFor(() => expect(held).not.toHaveLength(0));
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      expect(() => getByText('Public Read and Write enabled')).toThrow();
+      held.forEach(release => release());
+      await waitFor(() => getByText(secondItem));
+    });
+
+    it('shows its rows', async () => {
+      showBrowserOfApps('/apps/App/browser/Item');
+      await waitFor(() => getByText(rows[0].name));
+
+      navigate('/apps/SecondApp/browser/Item');
+
+      await waitFor(() => getByText('Z'));
+      expect(() => getByText(rows[0].name)).toThrow();
+    });
+
+    it('offers its config parameters, not those of the app that was opened before', async () => {
+      showBrowserOfApps('/apps/App/browser/Item');
+      await waitFor(() => getByText(rows[0].name));
+      navigate('/apps/SecondApp/browser/Extra');
+
+      await click('Z');
+      dispatchMouseEvent(getByText('Z'), 'dblclick');
+      await waitFor(() => expect(container.querySelector('textarea')).not.toBeNull());
+      const editor = container.querySelector('textarea');
+      editor.select();
+      dispatchMouseEvent(editor, 'contextmenu', { altKey: true });
+      dispatchMouseEvent(await waitFor(() => getByText('Add to config parameter...')), 'mouseover');
+
+      await waitFor(() => getByText('secondList'));
+      expect(() => getByText('list')).toThrow();
+    });
+
+    it('does not show the row counts of the app that was opened before', async () => {
+      const held = (heldCounts = []);
+      showBrowserOfApps('/apps/App/browser/Item');
+      await waitFor(() => expect(held).not.toHaveLength(0));
+      heldCounts = null;
+      navigate('/apps/SecondApp/browser/Item');
+      await waitFor(() => getByText(secondItem));
+
+      held.forEach(release => release());
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      getByText(secondItem);
+    });
+
+    it('does not show the row counts of the app that was opened before while its schema is fetched again', async () => {
+      showBrowserOfApps('/apps/SecondApp/browser/Item');
+      await waitFor(() => getByText(secondItem));
+      const held = (heldCounts = []);
+      navigate('/apps/App/browser/Item');
+      await waitFor(() => expect(held).not.toHaveLength(0));
+      heldCounts = null;
+      expireSchema();
+      const heldSchemasOfSecondApp = (heldSchemas = []);
+
+      navigate('/apps/SecondApp/browser/Item');
+      await waitFor(() => expect(heldSchemasOfSecondApp).not.toHaveLength(0));
+      held.forEach(release => release());
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      expect(() => getByText(`${rows.length} objects`)).toThrow();
+    });
+
+    it('does not show the mark of a failed count of the app that was opened before while its schema is fetched again', async () => {
+      showBrowserOfApps('/apps/SecondApp/browser/Item');
+      await waitFor(() => getByText(secondItem));
+      countError = serverError;
+      jest.spyOn(console, 'error').mockImplementation(() => {});
+      navigate('/apps/App/browser/Item');
+      await waitFor(() => expect(getSidebarEntry('Item')).toBe(`Item${uncounted}`));
+      countError = null;
+      expireSchema();
+      const held = (heldSchemas = []);
+
+      navigate('/apps/SecondApp/browser/Item');
+      await waitFor(() => expect(held).not.toHaveLength(0));
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      expect(getSidebarEntry('Item')).toBe(`Item${counting}`);
+    });
+
+    it('counts its rows while the rows of the app that was opened before are still counted', async () => {
+      const held = (heldCounts = []);
+      showBrowserOfApps('/apps/App/browser/Item');
+      await waitFor(() => expect(held).not.toHaveLength(0));
+      heldCounts = null;
+
+      navigate('/apps/SecondApp/browser/Item');
+
+      await waitFor(() => getByText(secondItem));
+    });
+
+    it('is not counted a second time when the rows of the app that was opened before have been counted', async () => {
+      const held = (heldCounts = []);
+      showBrowserOfApps('/apps/App/browser/Item');
+      await waitFor(() => expect(held).not.toHaveLength(0));
+      navigate('/apps/SecondApp/browser/Item');
+      await waitFor(() => expect(held.filter(release => release.isSecondApp)).toHaveLength(2));
+      held.filter(release => !release.isSecondApp).forEach(release => release());
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      // Without a class in the URL a class is opened, for which the schema is fetched again
+      navigate('/apps/SecondApp/browser');
+      await waitFor(() => expect(pathname).toBe('/apps/SecondApp/browser/Extra'));
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      expect(held.filter(release => release.isSecondApp)).toHaveLength(2);
+    });
+
+    it('is counted again when it is opened again, without the counts that were requested before', async () => {
+      const held = (heldCounts = []);
+      showBrowserOfApps('/apps/SecondApp/browser/Item');
+      await waitFor(() => expect(held).not.toHaveLength(0));
+      const requestedBefore = [...held];
+      navigate('/apps/App/browser/Item');
+      await waitFor(() => getByText(rows[0].name));
+      navigate('/apps/SecondApp/browser/Item');
+      await waitFor(() =>
+        expect(held.filter(release => release.isSecondApp).length).toBeGreaterThan(requestedBefore.length)
+      );
+
+      requestedBefore.forEach(release => release());
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      getByText(counting);
+    });
+
+    it('opens its first class, not the first class of the app that was opened before', async () => {
+      schemas._Installation = { ...schemas.Other, className: '_Installation' };
+      showBrowserOfApps('/apps/App/browser/Item');
+      await waitFor(() => getByText(`${rows.length} objects • Public Read and Write enabled`));
+      const held = (heldSchemas = []);
+
+      navigate('/apps/SecondApp/browser');
+      await waitFor(() => expect(held).not.toHaveLength(0));
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      expect(pathname).toBe('/apps/SecondApp/browser');
+      held.forEach(release => release());
+      await waitFor(() => expect(pathname).toBe('/apps/SecondApp/browser/Extra'));
+    });
+
+    it('lists its saved filters, not those of the app that was opened before', async () => {
+      const filter = { name: 'Saved filter', id: 'filter', filter: JSON.stringify([{ field: 'name', constraint: 'exists' }]) };
+      ClassPreferences.updatePreferences({ filters: [filter] }, app.applicationId, 'Item');
+      showBrowserOfApps('/apps/SecondApp/browser/Item');
+      await waitFor(() => getByText('Z'));
+      navigate('/apps/App/browser/Item');
+      await waitFor(() => getByText(rows[0].name));
+      // The saved filters of a class are listed after a click on the class
+      dispatchMouseEvent(container.querySelector('a[title="Item"]'), 'click');
+      await waitFor(() => getByText(filter.name));
+
+      navigate('/apps/SecondApp/browser/Item');
+      await waitFor(() => getByText('Z'));
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      expect(() => getByText(filter.name)).toThrow();
+    });
+
+    it('still gets the requests of the Parse SDK after the page of the app that was opened before got its schema', async () => {
+      const held = (heldSchemas = []);
+      showBrowserOfApps('/apps/App/browser/Item');
+      await waitFor(() => expect(held).not.toHaveLength(0));
+      heldSchemas = null;
+      navigate('/apps/SecondApp/config');
+      await waitFor(() => getByText('Config'));
+
+      held.forEach(release => release());
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      expect(Parse.applicationId).toBe(secondApp.applicationId);
     });
   });
 

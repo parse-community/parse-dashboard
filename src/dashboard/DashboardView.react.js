@@ -329,7 +329,7 @@ export default class DashboardView extends React.Component {
         appSelector={true}
         section={this.section}
         subsection={this.subsection}
-        prefix={'/apps/' + appSlug}
+        prefix={'/apps/' + encodeURIComponent(appSlug)}
         action={this.action}
         primaryBackgroundColor={this.context.primaryBackgroundColor}
         secondaryBackgroundColor={this.context.secondaryBackgroundColor}

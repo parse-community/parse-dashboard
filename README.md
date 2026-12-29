@@ -636,15 +636,20 @@ var dashboard = new ParseDashboard({
 
 var app = express();
 
-// make the Parse Server available at /parse
-app.use('/parse', api);
+// start Parse Server before mounting it
+api.start().then(function () {
+  // make the Parse Server available at /parse
+  app.use('/parse', api.app);
 
-// make the Parse Dashboard available at /dashboard
-app.use('/dashboard', dashboard);
+  // make the Parse Dashboard available at /dashboard
+  app.use('/dashboard', dashboard);
 
-var httpServer = require('http').createServer(app);
-httpServer.listen(4040);
+  var httpServer = require('http').createServer(app);
+  httpServer.listen(4040);
+});
 ```
+
+Add other routes, such as a catch-all or 404 handler, inside the same callback after both are mounted. A handler that is added earlier answers the requests to `/parse`, and the dashboard then shows the app as not reachable.
 
 ## Browser Control API (Development Only)
 
@@ -901,7 +906,6 @@ You can mark a user as a read-only user:
       "masterKey": "myMasterKey1",
       "readOnlyMasterKey": "myReadOnlyMasterKey1",
       "serverURL": "myURL1",
-      "port": 4040,
       "production": true
     },
     {
@@ -909,7 +913,6 @@ You can mark a user as a read-only user:
       "masterKey": "myMasterKey2",
       "readOnlyMasterKey": "myReadOnlyMasterKey2",
       "serverURL": "myURL2",
-      "port": 4041,
       "production": true
     }
   ],
@@ -944,7 +947,6 @@ You can give read only access to a user on a per-app basis:
       "masterKey": "myMasterKey1",
       "readOnlyMasterKey": "myReadOnlyMasterKey1",
       "serverURL": "myURL",
-      "port": 4040,
       "production": true
     },
     {"...": "..."}

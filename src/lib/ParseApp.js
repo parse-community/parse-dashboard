@@ -245,10 +245,14 @@ export default class ParseApp {
       }
     }
     const p = new Parse.Query(className).count({ useMasterKey: true });
-    p.then(count => {
-      this.classCounts.counts[className] = count;
-      this.classCounts.lastFetched[className] = new Date();
-    });
+    // A count that fails is not kept, and its error is left to the caller
+    p.then(
+      count => {
+        this.classCounts.counts[className] = count;
+        this.classCounts.lastFetched[className] = new Date();
+      },
+      () => {}
+    );
     return p;
   }
 

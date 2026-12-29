@@ -147,6 +147,7 @@ class Browser extends DashboardView {
     this.noteTimeout = null;
     this.currentQuery = null;
     this.lastRelationRequest = 0;
+    this.lastCountRequest = 0;
     this.filterPreferencesManager = null;
     const limit = window.localStorage?.getItem('browserLimit');
 
@@ -166,6 +167,8 @@ class Browser extends DashboardView {
 
       relation: null,
       counts: {},
+      // The classes whose rows could not be counted
+      failedCounts: {},
       computingClassCounts: false,
       filteredCounts: {},
       clp: {},
@@ -320,7 +323,7 @@ class Browser extends DashboardView {
 
     this.props.schema
       .dispatch(ActionTypes.FETCH)
-      .then(data => this.handleFetchedSchema(data))
+      .then(() => this.handleFetchedSchema())
       .catch(error => console.error(error));
     if (!this.props.params.className && this.props.schema.data.get('classes')) {
       this.redirectToFirstClass(this.props.schema.data.get('classes'));
@@ -353,7 +356,7 @@ class Browser extends DashboardView {
     }
   }
 
-  async loadAllClassFilters(propsToUse) {
+  async loadAllClassFilters(propsToUse, app = this.context) {
     if (!this.filterPreferencesManager) {
       return;
     }
@@ -375,7 +378,7 @@ class Browser extends DashboardView {
         classNames.map(async (className) => {
           try {
             const filters = await this.filterPreferencesManager.getFilters(
-              this.context.applicationId,
+              app.applicationId,
               className
             );
             classFilters[className] = filters || [];
@@ -395,6 +398,7 @@ class Browser extends DashboardView {
 
   componentWillUnmount() {
     this._isMounted = false;
+    this._isUnmounted = true;
     if (this.currentQuery) {
       this.currentQuery.cancel();
     }
@@ -406,6 +410,9 @@ class Browser extends DashboardView {
     if (nextProps.params.appId !== this.props.params.appId) {
       this.removeLocation();
       this.addLocation(nextProps);
+      // The permissions and row counts of the previous app don't apply, and neither do the counts that are still requested
+      this.lastCountRequest++;
+      this.setState({ clp: {}, counts: {}, failedCounts: {}, computingClassCounts: false });
     }
     if (
       this.props.params.appId !== nextProps.params.appId ||
@@ -416,12 +423,12 @@ class Browser extends DashboardView {
     ) {
       if (this.props.params.appId !== nextProps.params.appId || !this.props.params.className) {
         // The objects of the previous app must not stay, because they could be changed or deleted
-        this.setState({ counts: {}, relation: null, data: null });
+        this.setState({ relation: null, data: null });
         Parse.Object._clearAllState();
 
         nextProps.schema
           .dispatch(ActionTypes.FETCH)
-          .then(data => this.handleFetchedSchema(data))
+          .then(() => this.handleFetchedSchema())
           .catch(error => console.error(error));
       }
       this.prefetchData(nextProps, nextContext);
@@ -442,12 +449,12 @@ class Browser extends DashboardView {
       (!this.props.schema?.data?.get('classes') ||
         this.props.params.appId !== nextProps.params.appId)
     ) {
-      this.loadAllClassFilters(nextProps);
+      this.loadAllClassFilters(nextProps, nextContext);
     }
 
     // Refresh Cloud Config array params when app changes
     if (this.props.params.appId !== nextProps.params.appId) {
-      this.fetchArrayConfigParams();
+      this.fetchArrayConfigParams(nextContext);
     }
   }
 
@@ -982,7 +989,7 @@ class Browser extends DashboardView {
                 relationCount: this.state.relationCount + 1,
                 counts: {
                   ...this.state.counts,
-                  [targetClassName]: this.state.counts[targetClassName] + 1,
+                  [targetClassName]: this.getChangedCount(targetClassName, 1),
                 },
               });
             },
@@ -1001,7 +1008,7 @@ class Browser extends DashboardView {
           if (this.props.params.className === obj.className) {
             this.state.data.unshift(obj);
           }
-          this.state.counts[obj.className] += 1;
+          this.state.counts[obj.className] = this.getChangedCount(obj.className, 1);
         }
 
         this.setState(state);
@@ -1083,7 +1090,7 @@ class Browser extends DashboardView {
         if (this.props.params.className === obj.className) {
           this.state.data.unshift(obj);
         }
-        this.state.counts[obj.className] += 1;
+        this.state.counts[obj.className] = this.getChangedCount(obj.className, 1);
         this.setState(state);
       },
       error => {
@@ -1147,30 +1154,58 @@ class Browser extends DashboardView {
     });
   }
 
-  async handleFetchedSchema(schemaData) {
-    // Prefer the schema state resolved from the FETCH/SET_CLP dispatch: under
-    // React 18 automatic batching, this.props.schema.data (a subscribeTo
-    // snapshot) may not reflect the freshly-loaded classes yet.
-    const data = schemaData || this.props.schema.data;
+  // The row count of a class after rows were added or removed, which stays unknown if the class is not counted
+  getChangedCount(className, change) {
+    const count = this.state.counts[className];
+    return count === undefined ? undefined : count + change;
+  }
+
+  // What is shown in place of the row count of a class that is not known: "?" if counting it failed, "..." otherwise
+  getUnknownCount(className) {
+    return this.state.failedCounts[className] ? '?' : '...';
+  }
+
+  async handleFetchedSchema() {
+    // Counting the classes after the data browser was left would direct the requests of the opened page to this app
+    if (this._isUnmounted) {
+      return;
+    }
+    const app = this.context;
+    // Read from the store, as the props can be behind and the response can be of an app that was opened before
+    const data = getStore('Schema').getData(app);
     const classes = data.get('classes');
     const clps = data.get('CLPs');
     if (clps) {
       this.setState({ clp: clps.toJS() });
     }
     if (this.state.computingClassCounts === false && classes) {
-      this.setState({ computingClassCounts: true });
+      // The classes that could not be counted are counted again as well
+      this.setState({ computingClassCounts: true, failedCounts: {} });
+      const request = ++this.lastCountRequest;
 
       const promises = [];
       for (const parseClass of classes) {
         const [className] = parseClass;
-        const promise = this.context.getClassCount(className).then(count => {
-          this.setState(prevState => ({
-            counts: {
-              ...prevState.counts,
-              [className]: count
+        const promise = app.getClassCount(className).then(
+          count => {
+            // Another app can be opened while the classes are counted
+            if (request !== this.lastCountRequest) {
+              return;
             }
-          }));
-        });
+            this.setState(prevState => ({
+              counts: {
+                ...prevState.counts,
+                [className]: count
+              }
+            }));
+          },
+          error => {
+            if (request === this.lastCountRequest) {
+              this.setState(prevState => ({ failedCounts: { ...prevState.failedCounts, [className]: true } }));
+            }
+            throw error;
+          }
+        );
         promises.push(promise);
       }
 
@@ -1182,7 +1217,9 @@ class Browser extends DashboardView {
         // future count updates (permanent deadlock).
         console.error('Failed to fetch class counts', error);
       } finally {
-        this.setState({ computingClassCounts: false });
+        if (request === this.lastCountRequest) {
+          this.setState({ computingClassCounts: false });
+        }
       }
     }
   }
@@ -1846,7 +1883,7 @@ class Browser extends DashboardView {
         clp,
       })
       .then(data => {
-        this.handleFetchedSchema(data);
+        this.handleFetchedSchema();
         return data;
       });
   }
@@ -2029,7 +2066,7 @@ class Browser extends DashboardView {
               for (let i = 0; i < indexes.length; i++) {
                 this.state.data.splice(indexes[i] - i, 1);
               }
-              this.state.counts[className] -= indexes.length;
+              this.state.counts[className] = this.getChangedCount(className, -indexes.length);
 
               // If after deletion, the remaining elements on the table is lesser than the maximum allowed elements
               // we fetch more data to fill the table
@@ -2397,7 +2434,7 @@ class Browser extends DashboardView {
         showCloneSelectedRowsDialog: false,
         counts: {
           ...this.state.counts,
-          [className]: this.state.counts[className] + toClone.length,
+          [className]: this.getChangedCount(className, toClone.length),
         },
       });
     } catch (error) {
@@ -2413,7 +2450,7 @@ class Browser extends DashboardView {
             data: [...savedObjects, ...this.state.data],
             counts: {
               ...this.state.counts,
-              [className]: this.state.counts[className] + savedObjects.length,
+              [className]: this.getChangedCount(className, savedObjects.length),
             },
           });
         }
@@ -2797,8 +2834,7 @@ class Browser extends DashboardView {
     classes.forEach((value, key) => {
       let count = this.state.counts[key];
       if (count === undefined) {
-        // Show loading indicator while counts are being computed, empty string if computation is done
-        count = this.state.computingClassCounts ? '...' : '';
+        count = this.getUnknownCount(key);
       } else if (count >= 1000) {
         count = prettyNumber(count);
       }
@@ -2891,10 +2927,10 @@ class Browser extends DashboardView {
     }, 3500);
   }
 
-  async fetchArrayConfigParams() {
+  async fetchArrayConfigParams(app = this.context) {
     try {
       const configStore = getStore('Config');
-      await configStore.dispatch(ConfigActionTypes.FETCH, {}, this.context);
+      await configStore.dispatch(ConfigActionTypes.FETCH, {}, app);
       // Check if component is still mounted before updating state
       if (!this._isMounted) {
         return;
@@ -3204,6 +3240,8 @@ class Browser extends DashboardView {
                 });
               }}
               count={count}
+              rows={this.state.data?.length}
+              unknownCount={this.getUnknownCount(className)}
               limit={this.state.limit}
               setLimit={limit => {
                 this.setState({ limit, skip: 0 }, () => {
