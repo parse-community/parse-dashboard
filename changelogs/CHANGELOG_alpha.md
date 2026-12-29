@@ -1,3 +1,10 @@
+## [10.0.3-alpha.1](https://github.com/parse-community/parse-dashboard/compare/10.0.2...10.0.3-alpha.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* Address of an app that doesn't exist shows a blank page ([#3633](https://github.com/parse-community/parse-dashboard/issues/3633)) ([69027ad](https://github.com/parse-community/parse-dashboard/commit/69027ada870b631a2fac24c8bff56d6bb36dde43))
+
 ## [10.0.2-alpha.5](https://github.com/parse-community/parse-dashboard/compare/10.0.2-alpha.4...10.0.2-alpha.5) (2026-12-29)
 
 
