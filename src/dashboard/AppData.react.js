@@ -9,7 +9,7 @@ import React from 'react';
 import AppSelector from 'dashboard/AppSelector.react';
 import AppsManager from 'lib/AppsManager';
 import { CurrentApp } from 'context/currentApp';
-import { Outlet, useLocation, useNavigate, useParams } from 'react-router';
+import { Navigate, Outlet, useLocation, useParams } from 'react-router';
 
 // Decodes an address or a part of it, or returns null if it can't be decoded
 function decode(value) {
@@ -21,7 +21,6 @@ function decode(value) {
 }
 
 function AppData() {
-  const navigate = useNavigate();
   const params = useParams();
   const { pathname } = useLocation();
 
@@ -38,8 +37,7 @@ function AppData() {
   if (current) {
     current.setParseKeys();
   } else {
-    navigate('/apps', { replace: true });
-    return <div />;
+    return <Navigate replace to="/apps" />;
   }
 
   return (
