@@ -1448,13 +1448,16 @@ describe('Data browser', () => {
     showBrowserOfApps('/apps/App/config');
     await waitFor(() => getByText('Config'));
     await loadSchema();
-    // React pauses the rendering after every few components if each look at the clock takes a millisecond
+    // React pauses the rendering after every few components if each look at the clock takes half a millisecond
     let now = performance.now();
-    jest.spyOn(performance, 'now').mockImplementation(() => ++now);
+    const clock = jest.spyOn(performance, 'now').mockImplementation(() => (now += 0.5));
     // React warns about other components that are updated before they are mounted
     jest.spyOn(console, 'error').mockImplementation(() => {});
 
     navigate('/apps/App/browser');
+    // The clock is slow only until the page is mounted, because every pause takes longer on Windows
+    await waitFor(() => expect(container.textContent).not.toContain('Config'));
+    clock.mockRestore();
 
     await waitFor(() => getByText(rows[0].name));
   });
