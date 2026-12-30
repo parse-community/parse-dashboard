@@ -805,12 +805,10 @@ class Views extends TableView {
           view={this.state.editView}
           onCancel={() => this.setState({ editView: null, editIndex: null })}
           onConfirm={view => {
-            // Use the original view name (before editing) to check if it's the currently displayed view,
-            // which can change while the view is saved
+            // Use the original view name (before editing) to check if it's the currently displayed view
             const originalViewName = this.state.editView?.name;
+            const isEditingCurrentView = originalViewName === this.props.params.name;
             const app = this.context;
-            const isCurrentView = () =>
-              this._isMounted && this.context === app && this.props.params.name === originalViewName;
             this.setState(
               state => {
                 const newViews = [...state.views];
@@ -818,23 +816,27 @@ class Views extends TableView {
                 return { editView: null, editIndex: null, views: newViews };
               },
               async () => {
+                let isRenamed = false;
                 if (this.viewPreferencesManager) {
                   try {
                     await this.viewPreferencesManager.saveView(this.context.applicationId, view, this.state.views);
-                    // The address contains the name of the view
-                    if (isCurrentView()) {
-                      const path = generatePath(this.context, `views/${encodeURIComponent(view.name)}`);
-                      this.props.navigate(path, { replace: true });
-                    }
+                    isRenamed = view.name !== originalViewName;
                   } catch (error) {
                     console.error('Failed to save views:', error);
                     this.showNote('Failed to save view changes', true);
                   }
                 }
-                // Only reload data if we're editing the currently displayed view
+                // Only reload data if we're editing the currently displayed view and it keeps its name
                 // Otherwise just reload the view list without reloading data
-                const skipDataReload = !isCurrentView();
-                this.loadViews(this.context, skipDataReload);
+                const skipDataReload = isRenamed || !isEditingCurrentView;
+                await this.loadViews(this.context, skipDataReload);
+                // The address contains the name of the view, and opening the new address loads the data
+                const isStillOpen =
+                  this._isMounted && this.context === app && this.props.params.name === originalViewName;
+                if (isRenamed && isStillOpen) {
+                  const path = generatePath(this.context, `views/${encodeURIComponent(view.name)}`);
+                  this.props.navigate(path, { replace: true });
+                }
               }
             );
           }}
