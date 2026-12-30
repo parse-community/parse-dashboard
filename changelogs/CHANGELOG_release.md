@@ -1,3 +1,14 @@
+## [10.0.2](https://github.com/parse-community/parse-dashboard/compare/10.0.1...10.0.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* App with special characters in its name can't be opened ([#3628](https://github.com/parse-community/parse-dashboard/issues/3628)) ([66183c5](https://github.com/parse-community/parse-dashboard/commit/66183c5078b0b5b1a6b6342d2737d4fb4441dca3))
+* Classes `_User` and `_Installation` show no row count and can't be paged ([#3621](https://github.com/parse-community/parse-dashboard/issues/3621)) ([3f767a6](https://github.com/parse-community/parse-dashboard/commit/3f767a61bec224e7e36f35a8e608ea9974cc3bdb))
+* CLP dialog ignores a clicked suggestion and adds a user field twice ([#3613](https://github.com/parse-community/parse-dashboard/issues/3613)) ([a8b235d](https://github.com/parse-community/parse-dashboard/commit/a8b235db3226481cfa96d74f274b638bda7cedf9))
+* Dashboard shows data of the previous app after switching apps ([#3619](https://github.com/parse-community/parse-dashboard/issues/3619)) ([8501d28](https://github.com/parse-community/parse-dashboard/commit/8501d28b410bde75d76071067eccb6b1a9b263ae))
+* Data browser can't be paged while the row count of a class is unknown ([#3623](https://github.com/parse-community/parse-dashboard/issues/3623)) ([3ae8e81](https://github.com/parse-community/parse-dashboard/commit/3ae8e810440e58db3861785fd5b10eae2373068d))
+
 ## [10.0.1](https://github.com/parse-community/parse-dashboard/compare/10.0.0...10.0.1) (2026-12-25)
 
 

@@ -321,20 +321,26 @@ class Browser extends DashboardView {
       this.action = new SidebarAction('Create a class', this.showCreateClass.bind(this));
     }
 
-    this.props.schema
-      .dispatch(ActionTypes.FETCH)
-      .then(() => this.handleFetchedSchema())
-      .catch(error => console.error(error));
-    if (!this.props.params.className && this.props.schema.data.get('classes')) {
-      this.redirectToFirstClass(this.props.schema.data.get('classes'));
-    } else if (this.props.params.className) {
+    if (this.props.params.className) {
       this.prefetchData(this.props, this.context);
     }
   }
 
   componentDidMount() {
     this._isMounted = true;
-    this.addLocation(this.props);
+    const { params, schema } = this.props;
+    const isLastLocationOpened = this.addLocation(this.props);
+    // Not in componentWillMount, because React Router ignores a redirect before the mount
+    schema
+      .dispatch(ActionTypes.FETCH)
+      .then(data => {
+        // If the schema was already loaded, no new props arrive that lead to the first class
+        if (data === schema.data && !params.className && !isLastLocationOpened) {
+          this.redirectToFirstClass(data.get('classes'));
+        }
+        return this.handleFetchedSchema();
+      })
+      .catch(error => console.error(error));
     window.addEventListener('mouseup', this.onMouseUpRowCheckBox);
     get('/parse-dashboard-config.json').then(data => {
       this.setState({ configData: data });
@@ -462,6 +468,7 @@ class Browser extends DashboardView {
     this.setState({ selectedCellsCount, selectedData });
   }
 
+  // Opens the last location if the URL names no class, and returns true if there is one
   addLocation({ params: { appId, className }, location }) {
     if (window.localStorage) {
       const currentSearch = location?.search;
@@ -491,6 +498,7 @@ class Browser extends DashboardView {
             this.props.navigate(pathname);
           }.bind(this)
         );
+        return true;
       }
     }
   }

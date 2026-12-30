@@ -1,3 +1,24 @@
+## [10.0.3-alpha.3](https://github.com/parse-community/parse-dashboard/compare/10.0.3-alpha.2...10.0.3-alpha.3) (2026-12-30)
+
+
+### Bug Fixes
+
+* View or canvas group with `?` or `#` in its name breaks the page ([#3638](https://github.com/parse-community/parse-dashboard/issues/3638)) ([a07ea81](https://github.com/parse-community/parse-dashboard/commit/a07ea81c343ffc2d1095fce714151a18159823a2))
+
+## [10.0.3-alpha.2](https://github.com/parse-community/parse-dashboard/compare/10.0.3-alpha.1...10.0.3-alpha.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* Data browser stays empty if opened after pages like Views or Webhooks ([#3635](https://github.com/parse-community/parse-dashboard/issues/3635)) ([86896a6](https://github.com/parse-community/parse-dashboard/commit/86896a61dafffbd851611e512a8a8b86310497be))
+
+## [10.0.3-alpha.1](https://github.com/parse-community/parse-dashboard/compare/10.0.2...10.0.3-alpha.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* Address of an app that doesn't exist shows a blank page ([#3633](https://github.com/parse-community/parse-dashboard/issues/3633)) ([69027ad](https://github.com/parse-community/parse-dashboard/commit/69027ada870b631a2fac24c8bff56d6bb36dde43))
+
 ## [10.0.2-alpha.5](https://github.com/parse-community/parse-dashboard/compare/10.0.2-alpha.4...10.0.2-alpha.5) (2026-12-29)
 
 
