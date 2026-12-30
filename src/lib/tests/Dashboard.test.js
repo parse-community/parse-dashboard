@@ -162,6 +162,32 @@ afterEach(() => {
 });
 
 describe('Dashboard', () => {
+  it('shows the empty app list when the configuration contains no apps', async () => {
+    showDashboard('/apps');
+
+    await waitForText('You don\'t have any apps');
+  });
+
+  it('shows a configuration error when an app is missing its serverURL', async () => {
+    apps = [createApp('First'), createApp('Second', { serverURL: undefined })];
+
+    showDashboard('/apps');
+
+    await waitForText('Could not load the dashboard configuration.');
+  });
+
+  it.each([
+    ['<html>Unauthorized</html>', 'Could not load the dashboard configuration.'],
+    [{ error: ' ' }, 'Could not load the dashboard configuration.'],
+    [{ error: 'Permission Denied' }, 'Permission Denied'],
+  ])('shows an error when the configuration request fails with %p', async (reason, message) => {
+    AJAX.get.mockRejectedValueOnce(reason);
+
+    showDashboard('/apps');
+
+    await waitForText(message);
+  });
+
   it.each(['/account', '/account/overview'])('shows that the page %s does not exist', async path => {
     window.history.replaceState(null, '', path);
 
