@@ -169,7 +169,8 @@ export default class CategoryList extends React.Component {
               }
             }
           }
-          const link = generatePath(this.context, (this.props.linkPrefix || '') + (c.link || id));
+          // The name of a view or of a canvas group can contain characters that have a meaning in a URL
+          const link = generatePath(this.context, (this.props.linkPrefix || '') + encodeURIComponent(c.link || id));
           return (
             <div key={id}>
               <div

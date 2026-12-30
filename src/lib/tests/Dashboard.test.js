@@ -114,6 +114,11 @@ function showDashboard(path) {
   root.render(<Dashboard path="/" />);
 }
 
+// Stores the views or canvases of the first app like the dashboard does
+function store(name, items) {
+  window.localStorage.setItem(`ParseDashboard:1:${apps[0].appId}:${name}`, JSON.stringify(items));
+}
+
 beforeEach(() => {
   apps = [];
   classNames = ['Item'];
@@ -132,6 +137,7 @@ beforeEach(() => {
     unobserve() {}
     disconnect() {}
   };
+  window.scrollTo = jest.fn();
   window.HTMLElement.prototype.scrollIntoView = jest.fn();
   // jsdom has no canvas either, with which a view measures the width of its columns
   jest
@@ -177,6 +183,33 @@ describe('Dashboard', () => {
       expect(window.history.length).toBe(length);
     }
   );
+
+  describe('a name with special characters in the sidebar', () => {
+    // Characters that separate the parts of an address, are decoded in it or end its path
+    const name = 'A/B 50%20 off? #1';
+
+    it('leads to its view', async () => {
+      apps = [createApp('App')];
+      store('Views', [{ name, cloudFunction: 'links' }]);
+      showDashboard('/apps/App/views');
+
+      dispatchMouseEvent(await waitForText(name), 'click');
+
+      await waitForText(linkText);
+      expect(getPath()).toBe(`/apps/App/views/${name}`);
+    });
+
+    it('leads to the canvases of its group', async () => {
+      apps = [createApp('App')];
+      store('Canvases', [{ id: 'canvasA', name: 'Canvas A', group: name, elements: [] }]);
+      showDashboard('/apps/App/canvas');
+
+      dispatchMouseEvent(await waitForText(name), 'click');
+      dispatchMouseEvent(await waitForText('Canvas A'), 'click');
+
+      await waitFor(() => expect(getPath()).toBe('/apps/App/canvas/canvasA'));
+    });
+  });
 
   describe('an app with special characters in its name', () => {
     // An apostrophe, which HTML escapes, and characters that end the path of a URL or are decoded in it
@@ -238,7 +271,7 @@ describe('Dashboard', () => {
     it('is the target of a link in a view', async () => {
       apps = [createApp(name)];
       const view = { name: 'Links', cloudFunction: 'links' };
-      window.localStorage.setItem(`ParseDashboard:1:${apps[0].appId}:Views`, JSON.stringify([view]));
+      store('Views', [view]);
 
       showDashboard(`/apps/${encodeURIComponent(name)}/views/${view.name}`);
 
@@ -258,9 +291,9 @@ describe('Dashboard', () => {
 
     it('is found if another part of its address can not be decoded', async () => {
       apps = [createApp(name)];
-      // The name of a view goes into the address as it is
+      // The name of the view is typed into the address as it is
       const view = { name: '50%', cloudFunction: 'links' };
-      window.localStorage.setItem(`ParseDashboard:1:${apps[0].appId}:Views`, JSON.stringify([view]));
+      store('Views', [view]);
 
       showDashboard(`/apps/${encodeURIComponent(name)}/views/${view.name}`);
 
@@ -269,9 +302,9 @@ describe('Dashboard', () => {
 
     it('is not taken for an app that is named like its encoded name', async () => {
       apps = [createApp('Foo@Foo'), createApp('Foo%40Foo')];
-      // The name of a view goes into the address as it is, so that the router can't decode the address
+      // The name of the view is typed into the address as it is, so that the router can't decode the address
       const view = { name: '50%', cloudFunction: 'links' };
-      window.localStorage.setItem(`ParseDashboard:1:${apps[0].appId}:Views`, JSON.stringify([view]));
+      store('Views', [view]);
 
       showDashboard(`/apps/${encodeURIComponent(apps[0].appName)}/views/${view.name}`);
 
