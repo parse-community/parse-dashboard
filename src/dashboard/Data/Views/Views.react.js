@@ -805,9 +805,12 @@ class Views extends TableView {
           view={this.state.editView}
           onCancel={() => this.setState({ editView: null, editIndex: null })}
           onConfirm={view => {
-            // Use the original view name (before editing) to check if it's the currently displayed view
+            // Use the original view name (before editing) to check if it's the currently displayed view,
+            // which can change while the view is saved
             const originalViewName = this.state.editView?.name;
-            const isEditingCurrentView = originalViewName === this.props.params.name;
+            const app = this.context;
+            const isCurrentView = () =>
+              this._isMounted && this.context === app && this.props.params.name === originalViewName;
             this.setState(
               state => {
                 const newViews = [...state.views];
@@ -815,23 +818,22 @@ class Views extends TableView {
                 return { editView: null, editIndex: null, views: newViews };
               },
               async () => {
-                // Only reload data if we're editing the currently displayed view
-                // Otherwise just reload the view list without reloading data
-                let skipDataReload = !isEditingCurrentView;
                 if (this.viewPreferencesManager) {
                   try {
                     await this.viewPreferencesManager.saveView(this.context.applicationId, view, this.state.views);
-                    // The address contains the name of the open view, and a new address loads the data
-                    if (this._isMounted && view.name !== originalViewName && this.props.params.name === originalViewName) {
+                    // The address contains the name of the view
+                    if (isCurrentView()) {
                       const path = generatePath(this.context, `views/${encodeURIComponent(view.name)}`);
                       this.props.navigate(path, { replace: true });
-                      skipDataReload = true;
                     }
                   } catch (error) {
                     console.error('Failed to save views:', error);
                     this.showNote('Failed to save view changes', true);
                   }
                 }
+                // Only reload data if we're editing the currently displayed view
+                // Otherwise just reload the view list without reloading data
+                const skipDataReload = !isCurrentView();
                 this.loadViews(this.context, skipDataReload);
               }
             );

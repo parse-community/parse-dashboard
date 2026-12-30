@@ -115,9 +115,9 @@ function showDashboard(path) {
   root.render(<Dashboard path="/" />);
 }
 
-// Stores the views or canvases of the first app like the dashboard does
-function store(name, items) {
-  window.localStorage.setItem(`ParseDashboard:1:${apps[0].appId}:${name}`, JSON.stringify(items));
+// Stores the views or canvases of an app like the dashboard does
+function store(name, items, app = apps[0]) {
+  window.localStorage.setItem(`ParseDashboard:1:${app.appId}:${name}`, JSON.stringify(items));
 }
 
 beforeEach(() => {
@@ -229,8 +229,12 @@ describe('Dashboard', () => {
     }
 
     beforeEach(async () => {
-      apps = [createApp('App')];
-      store('Views', [{ name, cloudFunction: 'links' }, { name: 'Other', cloudFunction: 'links' }]);
+      apps = [createApp('App'), createApp('Second app')];
+      const views = [{ name, cloudFunction: 'links' }, { name: 'Other', cloudFunction: 'links' }];
+      apps.forEach(app => store('Views', views, app));
+      // The back button leads to the view with the same name in the second app
+      window.history.replaceState(null, '', `/apps/Second%20app/views/${name}`);
+      window.history.pushState(null, '', '/');
       showDashboard(`/apps/App/views/${name}`);
       await waitForText(linkText);
     });
@@ -256,7 +260,9 @@ describe('Dashboard', () => {
     });
 
     it('keeps its address if its new name can not be saved', async () => {
-      jest.spyOn(ViewPreferencesManager.prototype, 'saveView').mockRejectedValue(new Error('Not allowed'));
+      jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+        throw new Error('The quota has been exceeded.');
+      });
       jest.spyOn(console, 'error').mockImplementation(() => {});
 
       await saveView(newName);
@@ -266,22 +272,32 @@ describe('Dashboard', () => {
       expect(getPath()).toBe(`/apps/App/views/${name}`);
     });
 
-    it.each([['Other', '/apps/App/views/Other'], ['Browser', '/apps/App/browser/Item']])(
-      'is not opened again if "%s" is opened while its new name is saved',
-      async (link, path) => {
-        let finishSaving;
-        const saving = new Promise(resolve => (finishSaving = resolve));
-        jest.spyOn(ViewPreferencesManager.prototype, 'saveView').mockReturnValue(saving);
-        await saveView(newName);
-        await click(link);
-        await waitFor(() => expect(getTitle()).toBe(path.split('/').pop()));
+    it.each([
+      ['another view', async () => {
+        await click('Other');
+        await waitFor(() => expect(getTitle()).toBe('Other'));
+      }],
+      ['another page', async () => {
+        await click('Browser');
+        await waitForText(getRowName(apps[0].appId));
+      }],
+      ['the same view of another app', async () => {
+        window.history.back();
+        await waitForText('Second app');
+      }],
+    ])('is not opened again if %s is opened while its new name is saved', async (_, openPage) => {
+      let finishSaving;
+      const saving = new Promise(resolve => (finishSaving = resolve));
+      jest.spyOn(ViewPreferencesManager.prototype, 'saveView').mockReturnValue(saving);
+      await saveView(newName);
+      await openPage();
+      const path = getPath();
 
-        finishSaving();
-        await new Promise(resolve => setTimeout(resolve));
+      finishSaving();
+      await new Promise(resolve => setTimeout(resolve));
 
-        expect(getPath()).toBe(path);
-      }
-    );
+      expect(getPath()).toBe(path);
+    });
   });
 
   describe('an app with special characters in its name', () => {
