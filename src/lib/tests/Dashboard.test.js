@@ -289,4 +289,46 @@ describe('Dashboard', () => {
       expect(getPath()).toBe(`/apps/${name}/views`);
     });
   });
+
+  describe.each(['My apps', 'webapps', 'apps'])('an app named %s', name => {
+    it('opens a routed page without showing Feature unavailable', async () => {
+      apps = [createApp(name)];
+
+      showDashboard(`/apps/${encodeURIComponent(name)}/browser/Item`);
+
+      await waitForText(getRowName(apps[0].appId));
+      expect(document.body.textContent).not.toContain('Feature unavailable');
+    });
+
+    it('opens a page without router props without showing Feature unavailable', async () => {
+      apps = [createApp(name)];
+
+      showDashboard(`/apps/${encodeURIComponent(name)}/settings`);
+
+      await waitForText('Export Column Preferences');
+      expect(document.body.textContent).not.toContain('Feature unavailable');
+    });
+
+    it('opens with appNameForURL containing apps', async () => {
+      apps = [createApp('Plain', { appNameForURL: name })];
+
+      showDashboard(`/apps/${encodeURIComponent(name)}/settings`);
+
+      await waitForText('Export Column Preferences');
+      expect(document.body.textContent).not.toContain('Feature unavailable');
+    });
+  });
+
+  it('opens a page without router props when mounted under a path containing apps', async () => {
+    apps = [createApp('My apps')];
+    window.PARSE_DASHBOARD_PATH = '/my-apps/';
+    try {
+      showDashboard('/my-apps/apps/My%20apps/settings');
+
+      await waitForText('Export Column Preferences');
+      expect(document.body.textContent).not.toContain('Feature unavailable');
+    } finally {
+      delete window.PARSE_DASHBOARD_PATH;
+    }
+  });
 });

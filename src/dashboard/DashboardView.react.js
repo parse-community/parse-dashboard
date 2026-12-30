@@ -31,9 +31,21 @@ export default class DashboardView extends React.Component {
     this.onRouteChanged();
   }
 
+  getRouteFromLocation() {
+    let path = this.props.location?.pathname;
+    if (path === undefined) {
+      path = window.location.pathname;
+      const mountPath = (window.PARSE_DASHBOARD_PATH || '/').replace(/\/+$/, '');
+      if (mountPath && (path === mountPath || path.startsWith(`${mountPath}/`))) {
+        path = path.slice(mountPath.length);
+      }
+    }
+    const segments = path.split('/');
+    return segments[1] === 'apps' ? segments[3] || '' : '';
+  }
+
   onRouteChanged() {
-    const path = this.props.location?.pathname ?? window.location.pathname;
-    const route = path.split('apps')[1]?.split('/')[2] || '';
+    const route = this.getRouteFromLocation();
 
     if (route !== this.state.route) {
       this.setState({ route });
@@ -45,8 +57,7 @@ export default class DashboardView extends React.Component {
     if (this.state.route) {
       return this.state.route;
     }
-    const path = this.props.location?.pathname ?? window.location.pathname;
-    return path.split('apps')[1]?.split('/')[2] || '';
+    return this.getRouteFromLocation();
   }
 
   render() {
