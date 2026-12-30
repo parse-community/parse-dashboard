@@ -36,7 +36,10 @@ export default class DashboardView extends React.Component {
     if (path === undefined) {
       path = window.location.pathname;
       const mountPath = (window.PARSE_DASHBOARD_PATH || '/').replace(/\/+$/, '');
-      if (mountPath && (path === mountPath || path.startsWith(`${mountPath}/`))) {
+      // React Router matches the basename case-insensitively, so do the same here.
+      const lowerPath = path.toLowerCase();
+      const lowerMount = mountPath.toLowerCase();
+      if (lowerMount && (lowerPath === lowerMount || lowerPath.startsWith(`${lowerMount}/`))) {
         path = path.slice(mountPath.length);
       }
     }

@@ -331,4 +331,17 @@ describe('Dashboard', () => {
       delete window.PARSE_DASHBOARD_PATH;
     }
   });
+
+  it('opens a page without router props when the mount path is typed in another case', async () => {
+    apps = [createApp('Plain')];
+    window.PARSE_DASHBOARD_PATH = '/dashboard/';
+    try {
+      showDashboard('/DASHBOARD/apps/Plain/settings/dashboard');
+
+      await waitForText('Export Column Preferences');
+      expect(document.body.textContent).not.toContain('Feature unavailable');
+    } finally {
+      delete window.PARSE_DASHBOARD_PATH;
+    }
+  });
 });
