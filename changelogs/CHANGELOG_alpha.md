@@ -1,3 +1,10 @@
+## [10.0.3-alpha.3](https://github.com/parse-community/parse-dashboard/compare/10.0.3-alpha.2...10.0.3-alpha.3) (2026-12-30)
+
+
+### Bug Fixes
+
+* View or canvas group with `?` or `#` in its name breaks the page ([#3638](https://github.com/parse-community/parse-dashboard/issues/3638)) ([a07ea81](https://github.com/parse-community/parse-dashboard/commit/a07ea81c343ffc2d1095fce714151a18159823a2))
+
 ## [10.0.3-alpha.2](https://github.com/parse-community/parse-dashboard/compare/10.0.3-alpha.1...10.0.3-alpha.2) (2026-12-29)
 
 
