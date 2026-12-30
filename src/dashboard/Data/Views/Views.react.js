@@ -815,17 +815,23 @@ class Views extends TableView {
                 return { editView: null, editIndex: null, views: newViews };
               },
               async () => {
+                // Only reload data if we're editing the currently displayed view
+                // Otherwise just reload the view list without reloading data
+                let skipDataReload = !isEditingCurrentView;
                 if (this.viewPreferencesManager) {
                   try {
                     await this.viewPreferencesManager.saveView(this.context.applicationId, view, this.state.views);
+                    // The address contains the name of the open view, and a new address loads the data
+                    if (this._isMounted && view.name !== originalViewName && this.props.params.name === originalViewName) {
+                      const path = generatePath(this.context, `views/${encodeURIComponent(view.name)}`);
+                      this.props.navigate(path, { replace: true });
+                      skipDataReload = true;
+                    }
                   } catch (error) {
                     console.error('Failed to save views:', error);
                     this.showNote('Failed to save view changes', true);
                   }
                 }
-                // Only reload data if we're editing the currently displayed view
-                // Otherwise just reload the view list without reloading data
-                const skipDataReload = !isEditingCurrentView;
                 this.loadViews(this.context, skipDataReload);
               }
             );

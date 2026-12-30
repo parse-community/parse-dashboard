@@ -25,6 +25,7 @@ jest.mock('react-dnd-html5-backend', () => ({ HTML5Backend: {} }));
 
 const Dashboard = require('../../dashboard/Dashboard').default;
 const AppsManager = require('../AppsManager').default;
+const ViewPreferencesManager = require('../ViewPreferencesManager').default;
 
 let container;
 let root;
@@ -209,6 +210,78 @@ describe('Dashboard', () => {
 
       await waitFor(() => expect(getPath()).toBe('/apps/App/canvas/canvasA'));
     });
+  });
+
+  describe('the open view', () => {
+    const name = 'Links';
+    // Contains characters that have a meaning in an address
+    const newName = '50% off?';
+
+    // The toolbar shows the name in the address
+    const getTitle = () => document.querySelector('.subsection').textContent;
+
+    async function saveView(name) {
+      await click('Edit');
+      await click('Edit view');
+      await waitForText('Update the data source configuration');
+      enterText(document.querySelector('[data-modal] input'), name);
+      await click('Save');
+    }
+
+    beforeEach(async () => {
+      apps = [createApp('App')];
+      store('Views', [{ name, cloudFunction: 'links' }, { name: 'Other', cloudFunction: 'links' }]);
+      showDashboard(`/apps/App/views/${name}`);
+      await waitForText(linkText);
+    });
+
+    it('stays open if it is renamed', async () => {
+      const { length } = window.history;
+
+      await saveView(newName);
+
+      await waitFor(() => expect(getTitle()).toBe(newName));
+      await waitForText(linkText);
+      expect(getPath()).toBe(`/apps/App/views/${newName}`);
+      expect(window.history.length).toBe(length);
+    });
+
+    it('loads its data again if it is saved with the same name', async () => {
+      const { request } = Parse.CoreManager.getRESTController();
+      request.mockClear();
+
+      await saveView(name);
+
+      await waitFor(() => expect(request.mock.calls.map(([, path]) => path)).toContain('functions/links'));
+    });
+
+    it('keeps its address if its new name can not be saved', async () => {
+      jest.spyOn(ViewPreferencesManager.prototype, 'saveView').mockRejectedValue(new Error('Not allowed'));
+      jest.spyOn(console, 'error').mockImplementation(() => {});
+
+      await saveView(newName);
+
+      await waitForText('Failed to save view changes');
+      await waitForText(linkText);
+      expect(getPath()).toBe(`/apps/App/views/${name}`);
+    });
+
+    it.each([['Other', '/apps/App/views/Other'], ['Browser', '/apps/App/browser/Item']])(
+      'is not opened again if "%s" is opened while its new name is saved',
+      async (link, path) => {
+        let finishSaving;
+        const saving = new Promise(resolve => (finishSaving = resolve));
+        jest.spyOn(ViewPreferencesManager.prototype, 'saveView').mockReturnValue(saving);
+        await saveView(newName);
+        await click(link);
+        await waitFor(() => expect(getTitle()).toBe(path.split('/').pop()));
+
+        finishSaving();
+        await new Promise(resolve => setTimeout(resolve));
+
+        expect(getPath()).toBe(path);
+      }
+    );
   });
 
   describe('an app with special characters in its name', () => {
