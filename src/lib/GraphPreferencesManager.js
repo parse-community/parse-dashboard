@@ -70,10 +70,9 @@ export default class GraphPreferencesManager {
    * @param {string} appId - The application ID
    * @param {string} className - The Parse class name
    * @param {Object} graph - The graph to save
-   * @param {Array} allGraphs - All graphs (required for local storage fallback)
    * @returns {Promise}
    */
-  async saveGraph(appId, className, graph, allGraphs) {
+  async saveGraph(appId, className, graph) {
     // Check if server storage is enabled and user prefers it
     if (this.serverStorage.isServerConfigEnabled() && prefersServerStorage(appId)) {
       await this._saveGraphToServer(appId, className, graph);
@@ -87,7 +86,14 @@ export default class GraphPreferencesManager {
     }
 
     // Use local storage when server storage is not preferred
-    return this._saveGraphsToLocal(appId, className, allGraphs);
+    const graphs = this._getGraphsFromLocal(appId, className);
+    const index = graphs.findIndex(({ id }) => id === graph.id);
+    if (index < 0) {
+      graphs.push(graph);
+    } else {
+      graphs[index] = graph;
+    }
+    return this._saveGraphsToLocal(appId, className, graphs);
   }
 
   /**
@@ -95,10 +101,9 @@ export default class GraphPreferencesManager {
    * @param {string} appId - The application ID
    * @param {string} className - The Parse class name
    * @param {string} graphId - The ID of the graph to delete
-   * @param {Array} allGraphs - All graphs (required for local storage fallback)
    * @returns {Promise}
    */
-  async deleteGraph(appId, className, graphId, allGraphs) {
+  async deleteGraph(appId, className, graphId) {
     // Check if server storage is enabled and user prefers it
     if (this.serverStorage.isServerConfigEnabled() && prefersServerStorage(appId)) {
       await this._deleteGraphFromServer(appId, graphId);
@@ -112,7 +117,8 @@ export default class GraphPreferencesManager {
     }
 
     // Use local storage when server storage is not preferred
-    return this._saveGraphsToLocal(appId, className, allGraphs);
+    const graphs = this._getGraphsFromLocal(appId, className);
+    return this._saveGraphsToLocal(appId, className, graphs.filter(({ id }) => id !== graphId));
   }
 
   /**

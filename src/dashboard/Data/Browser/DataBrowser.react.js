@@ -1993,8 +1993,7 @@ export default class DataBrowser extends React.Component {
       await this.graphPreferencesManager.saveGraph(
         this.props.app.applicationId,
         this.props.className,
-        configWithId,
-        updatedAvailableGraphs
+        configWithId
       );
 
       // Reload all graphs to update the dropdown from server
@@ -2039,8 +2038,7 @@ export default class DataBrowser extends React.Component {
       await this.graphPreferencesManager.deleteGraph(
         this.props.app.applicationId,
         this.props.className,
-        graphId,
-        previousAvailableGraphs.filter(graph => graph.id !== graphId)
+        graphId
       );
 
       // Reload all graphs to update the dropdown

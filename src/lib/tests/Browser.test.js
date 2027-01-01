@@ -92,6 +92,8 @@ let countError;
 const serverError = new Parse.Error(Parse.Error.INTERNAL_SERVER_ERROR, 'Server error.');
 // Callbacks that release the schemas that are held back, or null to hold back none
 let heldSchemas;
+// Callbacks that release the settings of the data browser that are held back, or null to hold back none
+let heldSettings;
 // A second app, and the schemas on its server, where every class has one row
 let secondApp;
 let secondSchemas;
@@ -167,7 +169,7 @@ async function request(method, path, data) {
     }
     return { results };
   }
-  // Queries for counts and for the settings of the dashboard are never held back
+  // Queries for counts and for the settings of the dashboard are not held back with the rows
   if (route === 'classes' && method === 'GET' && data.count) {
     if (heldCounts) {
       await new Promise(resolve => heldCounts.push(Object.assign(resolve, { isSecondApp })));
@@ -257,6 +259,9 @@ async function request(method, path, data) {
     return data.count
       ? { results: [], count: results.length }
       : { results: data.where.$relatedTo ? [] : results.slice(0, data.limit ?? 100) };
+  }
+  if (path === 'classes/DashboardConfig' && heldSettings) {
+    await new Promise(resolve => heldSettings.push(resolve));
   }
   if (route === 'classes') {
     return data.count ? { results: [], count: 0 } : { results: [] };
@@ -389,6 +394,7 @@ beforeEach(() => {
   heldCounts = null;
   countError = null;
   heldSchemas = null;
+  heldSettings = null;
   secondSchemas = {
     Item: {
       className: 'Item',
@@ -2481,13 +2487,19 @@ describe('Data browser', () => {
       await waitFor(() => getByText(title));
     };
 
+    // Shows another graph in the panel
+    const selectGraph = async title => {
+      dispatchMouseEvent(getGraphMenu(), 'click');
+      await click(title);
+    };
+
     // Opens the dialog of the graph that the panel shows, and returns the field with its title
     const editGraph = async () => {
       dispatchMouseEvent(container.querySelector('[aria-label="Edit graph configuration"]'), 'click');
       return await waitFor(() => getDialogField(titleField));
     };
 
-    // Closes the data browser and opens it again, which keeps only what is stored
+    // Closes the data browser and opens it again, which keeps what is stored in the browser
     const reload = async () => {
       flushSync(() => root.render(<div />));
       await renderBrowser();
@@ -2496,35 +2508,40 @@ describe('Data browser', () => {
     beforeEach(async () => {
       await renderBrowser();
       await openGraphPanel();
-      await createGraph('Counts');
+      await createGraph('Graph A');
     });
 
     it('are still there after the page is loaded again', async () => {
       await reload();
 
-      await waitFor(() => expect(getGraphTitles()).toEqual(['Counts']));
+      await waitFor(() => expect(getGraphTitles()).toEqual(['Graph A']));
     });
 
-    it('include a second graph after the page is loaded again', async () => {
-      await createGraph('Sizes');
+    it('are kept when a graph is added', async () => {
+      await createGraph('Graph B');
 
       await reload();
 
-      await waitFor(() => expect(getGraphTitles()).toEqual(['Counts', 'Sizes']));
+      await waitFor(() => expect(getGraphTitles()).toEqual(['Graph A', 'Graph B']));
     });
 
-    it('include a changed graph once after the page is loaded again', async () => {
-      enterText(await editGraph(), 'Sizes');
+    it('keep their order when one of them is changed', async () => {
+      await createGraph('Graph B');
+      await createGraph('Graph C');
+      await selectGraph('Graph B');
+      enterText(await editGraph(), 'Graph D');
       await click('Update Graph');
-      await waitFor(() => getByText('Sizes'));
+      await waitFor(() => getByText('Graph D'));
 
       await reload();
 
-      await waitFor(() => expect(getGraphTitles()).toEqual(['Sizes']));
+      await waitFor(() => expect(getGraphTitles()).toEqual(['Graph A', 'Graph D', 'Graph C']));
     });
 
-    it('do not include a deleted graph after the page is loaded again', async () => {
-      await createGraph('Sizes');
+    it('are kept when one of them is deleted', async () => {
+      await createGraph('Graph B');
+      await createGraph('Graph C');
+      await selectGraph('Graph B');
       await editGraph();
       await click('Delete');
       await click('Confirm Delete');
@@ -2534,7 +2551,19 @@ describe('Data browser', () => {
       // The panel is closed when a graph is deleted
       await openGraphPanel();
 
-      await waitFor(() => expect(getGraphTitles()).toEqual(['Counts']));
+      await waitFor(() => expect(getGraphTitles()).toEqual(['Graph A', 'Graph C']));
+    });
+
+    it('are kept when a graph is added before they are loaded', async () => {
+      heldSettings = [];
+      await reload();
+      await createGraph('Graph B');
+      heldSettings.forEach(release => release());
+      heldSettings = null;
+
+      await reload();
+
+      await waitFor(() => expect(getGraphTitles()).toEqual(['Graph A', 'Graph B']));
     });
   });
 

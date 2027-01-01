@@ -52,8 +52,7 @@ export async function click(text, options) {
   dispatchMouseEvent(await waitFor(() => getByText(text)), 'click', options);
 }
 
-// Clicks the last element with the text as soon as it is there, which is the one in a menu or dialog that was just
-// opened
+// Clicks the last element with the text as soon as it is there, such as an option of a menu
 export async function clickLast(text) {
   dispatchMouseEvent(await waitFor(() => getElement(text, 'findLast')), 'click');
 }
