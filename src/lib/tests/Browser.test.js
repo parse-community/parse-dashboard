@@ -30,6 +30,15 @@ jest.mock('react-dnd', () => ({
   useDrop: () => [{}, () => {}],
 }));
 jest.mock('react-dnd-html5-backend', () => ({ HTML5Backend: {} }));
+// jsdom does not implement the canvas that a graph is drawn on
+jest.mock('react-chartjs-2', () => ({
+  Bar: () => null,
+  Line: () => null,
+  Pie: () => null,
+  Doughnut: () => null,
+  Scatter: () => null,
+  Radar: () => null,
+}));
 // The test setup only reads class names that come right before a `{`, which these don't
 jest.mock('../../components/ScrollHint/ScrollHint.scss', () => ({ scrollHint: 'scrollHint', active: 'active' }));
 // jsdom does not implement innerText, with which the text of a clicked suggestion is read
@@ -335,6 +344,15 @@ function expireSchema(expiredApp) {
 const getSidebarEntry = name => document.querySelector(`a[title="${name}"]`).parentElement.textContent;
 
 // Ticks the row with the name
+// Clicks the last element with the text, which is the one in a menu or dialog that was just opened
+function clickLast(text) {
+  const elements = [...document.body.querySelectorAll('*')].filter(
+    ({ children, textContent }) =>
+      textContent === text && [...children].every(child => child.textContent !== text)
+  );
+  dispatchMouseEvent(elements.at(-1), 'click');
+}
+
 function selectRow(name) {
   const row = [...container.querySelectorAll('.tableRow')].find(
     element => element.textContent.match(/[ABC]/)?.[0] === name
@@ -2428,6 +2446,80 @@ describe('Data browser', () => {
       expect(errors).toEqual([]);
     }
   );
+
+  describe('a graph that is stored in the browser', () => {
+    const openGraphPanel = async () => {
+      await click('Graph');
+      await click('Show Graph Panel');
+    };
+
+    const selectOption = async (placeholder, option) => {
+      await click(placeholder);
+      clickLast(option);
+    };
+
+    // A graph is created in the panel, or in its menu if it shows a graph
+    const createGraph = async title => {
+      const menu = container.querySelector('[aria-label="Select graph"]');
+      if (menu) {
+        dispatchMouseEvent(menu, 'click');
+      }
+      clickLast('Create Graph');
+      enterText(await waitFor(() => getDialogField('input[placeholder="Chart title"]')), title);
+      await selectOption('Select field', 'name');
+      await click('+ Add Series');
+      await selectOption('Select field(s)', 'count');
+      clickLast('Create Graph');
+      await waitFor(() => getByText(title));
+    };
+
+    const editGraph = async () => {
+      dispatchMouseEvent(container.querySelector('[aria-label="Edit graph configuration"]'), 'click');
+      return await waitFor(() => getDialogField('input[placeholder="Chart title"]'));
+    };
+
+    const reload = async () => {
+      root.unmount();
+      root = createRoot(container);
+      await renderBrowser();
+    };
+
+    beforeEach(async () => {
+      await renderBrowser();
+      await openGraphPanel();
+      await createGraph('Counts');
+    });
+
+    it('is shown after the page is loaded again', async () => {
+      await reload();
+
+      await waitFor(() => getByText('Counts'));
+    });
+
+    it('is shown with its changes after the page is loaded again', async () => {
+      enterText(await editGraph(), 'Sizes');
+      await click('Update Graph');
+      await waitFor(() => getByText('Sizes'));
+
+      await reload();
+
+      await waitFor(() => getByText('Sizes'));
+    });
+
+    it('is shown after another graph is deleted and the page is loaded again', async () => {
+      await createGraph('Sizes');
+      await editGraph();
+      await click('Delete');
+      await click('Confirm Delete');
+      await waitFor(() => expect(document.querySelector('[data-modal]')).toBeNull());
+
+      await reload();
+      await openGraphPanel();
+
+      await waitFor(() => getByText('Counts'));
+      expect(() => getByText('Sizes')).toThrow();
+    });
+  });
 
   describe.each([
     ['the table loads', () => (heldResponses = [])],

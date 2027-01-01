@@ -1994,7 +1994,7 @@ export default class DataBrowser extends React.Component {
         this.props.app.applicationId,
         this.props.className,
         configWithId,
-        [] // allGraphs not needed for single save
+        updatedAvailableGraphs
       );
 
       // Reload all graphs to update the dropdown from server
@@ -2040,7 +2040,7 @@ export default class DataBrowser extends React.Component {
         this.props.app.applicationId,
         this.props.className,
         graphId,
-        [] // allGraphs not needed for single delete
+        previousAvailableGraphs.filter(graph => graph.id !== graphId)
       );
 
       // Reload all graphs to update the dropdown
