@@ -25,6 +25,7 @@ jest.mock('react-dnd-html5-backend', () => ({ HTML5Backend: {} }));
 
 const Dashboard = require('../../dashboard/Dashboard').default;
 const AppsManager = require('../AppsManager').default;
+const ViewPreferencesManager = require('../ViewPreferencesManager').default;
 
 let container;
 let root;
@@ -114,9 +115,9 @@ function showDashboard(path) {
   root.render(<Dashboard path="/" />);
 }
 
-// Stores the views or canvases of the first app like the dashboard does
-function store(name, items) {
-  window.localStorage.setItem(`ParseDashboard:1:${apps[0].appId}:${name}`, JSON.stringify(items));
+// Stores the views or canvases of an app like the dashboard does
+function store(name, items, app = apps[0]) {
+  window.localStorage.setItem(`ParseDashboard:1:${app.appId}:${name}`, JSON.stringify(items));
 }
 
 beforeEach(() => {
@@ -208,6 +209,129 @@ describe('Dashboard', () => {
       dispatchMouseEvent(await waitForText('Canvas A'), 'click');
 
       await waitFor(() => expect(getPath()).toBe('/apps/App/canvas/canvasA'));
+    });
+  });
+
+  describe('the open view', () => {
+    const name = 'Links';
+    // Contains characters that have a meaning in an address
+    const newName = '50% off?';
+
+    // The toolbar shows the name in the address
+    const getTitle = () => document.querySelector('.subsection').textContent;
+
+    // The link to a view in the sidebar, which is followed by a pencil
+    const getLink = name => document.querySelector(`a[title="${name}"]`);
+
+    // The number of times that the data of a view was requested
+    const getLoadCount = () =>
+      Parse.CoreManager.getRESTController().request.mock.calls.filter(([, path]) => path === 'functions/links').length;
+
+    // Saves a view with a name
+    async function saveView(view, name) {
+      dispatchMouseEvent(getLink(view).nextElementSibling, 'click');
+      await waitForText('Update the data source configuration');
+      enterText(document.querySelector('[data-modal] input'), name);
+      await click('Save');
+    }
+
+    beforeEach(async () => {
+      apps = [createApp('App'), createApp('Second app')];
+      const views = [{ name, cloudFunction: 'links' }, { name: 'Other', cloudFunction: 'links' }];
+      apps.forEach(app => store('Views', views, app));
+      // The back button leads to the view with the same name in the second app
+      window.history.replaceState(null, '', `/apps/Second%20app/views/${name}`);
+      window.history.pushState(null, '', '/');
+      showDashboard(`/apps/App/views/${name}`);
+      await waitForText(linkText);
+    });
+
+    it('stays open if it is renamed', async () => {
+      const { length } = window.history;
+
+      await saveView(name, newName);
+
+      await waitFor(() => expect(getTitle()).toBe(newName));
+      await waitForText(linkText);
+      expect(getPath()).toBe(`/apps/App/views/${newName}`);
+      expect(window.history.length).toBe(length);
+    });
+
+    it('loads its data once after the list of views has arrived if it is renamed', async () => {
+      let showViews;
+      const list = new Promise(resolve => (showViews = resolve));
+      jest.spyOn(ViewPreferencesManager.prototype, 'getViews').mockReturnValue(list);
+      const loadedBefore = getLoadCount();
+
+      await saveView(name, newName);
+      await new Promise(resolve => setTimeout(resolve, 50));
+      expect(getLoadCount()).toBe(loadedBefore);
+
+      // Another view can have the old name
+      showViews([{ name: newName, cloudFunction: 'links' }, { name, cloudFunction: 'links' }]);
+      await waitFor(() => expect(getTitle()).toBe(newName));
+      await waitForText(linkText);
+      expect(getLoadCount()).toBe(loadedBefore + 1);
+    });
+
+    it('loads its data again if it is saved with the same name', async () => {
+      const loadedBefore = getLoadCount();
+
+      await saveView(name, name);
+
+      await waitFor(() => expect(getLoadCount()).toBe(loadedBefore + 1));
+    });
+
+    it('does not load its data again if another view is renamed', async () => {
+      const loadedBefore = getLoadCount();
+
+      await saveView('Other', newName);
+
+      await waitForText(newName);
+      await new Promise(resolve => setTimeout(resolve, 50));
+      expect(getLoadCount()).toBe(loadedBefore);
+      expect(getTitle()).toBe(name);
+    });
+
+    it('keeps its address if its new name can not be saved', async () => {
+      jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+        throw new Error('The quota has been exceeded.');
+      });
+      jest.spyOn(console, 'error').mockImplementation(() => {});
+
+      await saveView(name, newName);
+
+      await waitForText('Failed to save view changes');
+      await waitFor(() => expect(getLink(name)).not.toBeNull());
+      await waitForText(linkText);
+      expect(getPath()).toBe(`/apps/App/views/${name}`);
+    });
+
+    it.each([
+      ['another view', async () => {
+        await click('Other');
+        await waitFor(() => expect(getTitle()).toBe('Other'));
+      }],
+      ['another page', async () => {
+        await click('Browser');
+        await waitForText(getRowName(apps[0].appId));
+      }],
+      ['the same view of another app', async () => {
+        window.history.back();
+        await waitForText('Second app');
+      }],
+    ])('is not opened again if %s is opened while its new name is saved', async (_, openPage) => {
+      let showViews;
+      const list = new Promise(resolve => (showViews = resolve));
+      jest.spyOn(ViewPreferencesManager.prototype, 'getViews').mockReturnValueOnce(list);
+      await saveView(name, newName);
+      await openPage();
+      const path = getPath();
+
+      showViews([{ name: newName, cloudFunction: 'links' }]);
+      await new Promise(resolve => setTimeout(resolve));
+
+      expect(getPath()).toBe(path);
     });
   });
 

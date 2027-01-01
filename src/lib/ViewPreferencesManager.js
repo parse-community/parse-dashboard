@@ -422,11 +422,7 @@ export default class ViewPreferencesManager {
    * @private
    */
   _saveViewsToLocal(appId, views) {
-    try {
-      localStorage.setItem(this._getLocalPath(appId), JSON.stringify(views));
-    } catch {
-      // ignore write errors
-    }
+    localStorage.setItem(this._getLocalPath(appId), JSON.stringify(views));
   }
 
   /**

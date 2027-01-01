@@ -808,6 +808,7 @@ class Views extends TableView {
             // Use the original view name (before editing) to check if it's the currently displayed view
             const originalViewName = this.state.editView?.name;
             const isEditingCurrentView = originalViewName === this.props.params.name;
+            const app = this.context;
             this.setState(
               state => {
                 const newViews = [...state.views];
@@ -815,18 +816,27 @@ class Views extends TableView {
                 return { editView: null, editIndex: null, views: newViews };
               },
               async () => {
+                let isRenamed = false;
                 if (this.viewPreferencesManager) {
                   try {
                     await this.viewPreferencesManager.saveView(this.context.applicationId, view, this.state.views);
+                    isRenamed = view.name !== originalViewName;
                   } catch (error) {
                     console.error('Failed to save views:', error);
                     this.showNote('Failed to save view changes', true);
                   }
                 }
-                // Only reload data if we're editing the currently displayed view
+                // Only reload data if we're editing the currently displayed view and it keeps its name
                 // Otherwise just reload the view list without reloading data
-                const skipDataReload = !isEditingCurrentView;
-                this.loadViews(this.context, skipDataReload);
+                const skipDataReload = isRenamed || !isEditingCurrentView;
+                await this.loadViews(this.context, skipDataReload);
+                // The address contains the name of the view, and opening the new address loads the data
+                const isStillOpen =
+                  this._isMounted && this.context === app && this.props.params.name === originalViewName;
+                if (isRenamed && isStillOpen) {
+                  const path = generatePath(this.context, `views/${encodeURIComponent(view.name)}`);
+                  this.props.navigate(path, { replace: true });
+                }
               }
             );
           }}
