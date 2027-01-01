@@ -1,3 +1,10 @@
+## [10.0.3-alpha.4](https://github.com/parse-community/parse-dashboard/compare/10.0.3-alpha.3...10.0.3-alpha.4) (2027-01-01)
+
+
+### Bug Fixes
+
+* Open view shows "No data available" after it is renamed ([#3641](https://github.com/parse-community/parse-dashboard/issues/3641)) ([e2360a9](https://github.com/parse-community/parse-dashboard/commit/e2360a9bb59ee4b59698165d1d4e4287f6c29ca8))
+
 ## [10.0.3-alpha.3](https://github.com/parse-community/parse-dashboard/compare/10.0.3-alpha.2...10.0.3-alpha.3) (2026-12-30)
 
 
