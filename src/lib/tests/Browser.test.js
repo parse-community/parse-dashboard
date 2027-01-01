@@ -20,7 +20,7 @@ import { ActionTypes } from '../stores/SchemaStore';
 import * as StateManager from '../stores/StateManager';
 import { getStore } from '../stores/StoreManager';
 import { CurrentApp } from '../../context/currentApp';
-import { click, dispatchMouseEvent, enterText, getByText, waitFor } from './domHelpers';
+import { click, clickLast, dispatchMouseEvent, enterText, getByText, waitFor } from './domHelpers';
 
 jest.mock('copy-to-clipboard', () => jest.fn());
 // Dragging column headers is not tested here, and Jest can't load these ESM-only packages
@@ -344,15 +344,6 @@ function expireSchema(expiredApp) {
 const getSidebarEntry = name => document.querySelector(`a[title="${name}"]`).parentElement.textContent;
 
 // Ticks the row with the name
-// Clicks the last element with the text, which is the one in a menu or dialog that was just opened
-function clickLast(text) {
-  const elements = [...document.body.querySelectorAll('*')].filter(
-    ({ children, textContent }) =>
-      textContent === text && [...children].every(child => child.textContent !== text)
-  );
-  dispatchMouseEvent(elements.at(-1), 'click');
-}
-
 function selectRow(name) {
   const row = [...container.querySelectorAll('.tableRow')].find(
     element => element.textContent.match(/[ABC]/)?.[0] === name
@@ -2447,40 +2438,58 @@ describe('Data browser', () => {
     }
   );
 
-  describe('a graph that is stored in the browser', () => {
+  describe('the graphs of a class that are stored in the browser', () => {
+    const titleField = 'input[placeholder="Chart title"]';
+
     const openGraphPanel = async () => {
       await click('Graph');
       await click('Show Graph Panel');
     };
 
-    const selectOption = async (placeholder, option) => {
-      await click(placeholder);
-      clickLast(option);
+    // The menu of the graph panel, which it has while it shows a graph
+    const getGraphMenu = () => container.querySelector('[aria-label="Select graph"]');
+
+    // The titles of the graphs that the graph panel lists
+    const getGraphTitles = () => {
+      const menu = getGraphMenu();
+      if (!menu) {
+        return [];
+      }
+      dispatchMouseEvent(menu, 'click');
+      const titles = [...container.querySelectorAll('.dropdownItemTitle')].map(item => item.textContent);
+      dispatchMouseEvent(menu, 'click');
+      return titles;
     };
 
-    // A graph is created in the panel, or in its menu if it shows a graph
+    const selectOption = async (placeholder, option) => {
+      await click(placeholder);
+      await clickLast(option);
+    };
+
+    // The panel offers to create a graph itself, or in its menu while it shows a graph
     const createGraph = async title => {
-      const menu = container.querySelector('[aria-label="Select graph"]');
+      const menu = getGraphMenu();
       if (menu) {
         dispatchMouseEvent(menu, 'click');
       }
-      clickLast('Create Graph');
-      enterText(await waitFor(() => getDialogField('input[placeholder="Chart title"]')), title);
+      await clickLast('Create Graph');
+      enterText(await waitFor(() => getDialogField(titleField)), title);
       await selectOption('Select field', 'name');
       await click('+ Add Series');
       await selectOption('Select field(s)', 'count');
-      clickLast('Create Graph');
+      await clickLast('Create Graph');
       await waitFor(() => getByText(title));
     };
 
+    // Opens the dialog of the graph that the panel shows, and returns the field with its title
     const editGraph = async () => {
       dispatchMouseEvent(container.querySelector('[aria-label="Edit graph configuration"]'), 'click');
-      return await waitFor(() => getDialogField('input[placeholder="Chart title"]'));
+      return await waitFor(() => getDialogField(titleField));
     };
 
+    // Closes the data browser and opens it again, which keeps only what is stored
     const reload = async () => {
-      root.unmount();
-      root = createRoot(container);
+      flushSync(() => root.render(<div />));
       await renderBrowser();
     };
 
@@ -2490,23 +2499,31 @@ describe('Data browser', () => {
       await createGraph('Counts');
     });
 
-    it('is shown after the page is loaded again', async () => {
+    it('are still there after the page is loaded again', async () => {
       await reload();
 
-      await waitFor(() => getByText('Counts'));
+      await waitFor(() => expect(getGraphTitles()).toEqual(['Counts']));
     });
 
-    it('is shown with its changes after the page is loaded again', async () => {
+    it('include a second graph after the page is loaded again', async () => {
+      await createGraph('Sizes');
+
+      await reload();
+
+      await waitFor(() => expect(getGraphTitles()).toEqual(['Counts', 'Sizes']));
+    });
+
+    it('include a changed graph once after the page is loaded again', async () => {
       enterText(await editGraph(), 'Sizes');
       await click('Update Graph');
       await waitFor(() => getByText('Sizes'));
 
       await reload();
 
-      await waitFor(() => getByText('Sizes'));
+      await waitFor(() => expect(getGraphTitles()).toEqual(['Sizes']));
     });
 
-    it('is shown after another graph is deleted and the page is loaded again', async () => {
+    it('do not include a deleted graph after the page is loaded again', async () => {
       await createGraph('Sizes');
       await editGraph();
       await click('Delete');
@@ -2514,10 +2531,10 @@ describe('Data browser', () => {
       await waitFor(() => expect(document.querySelector('[data-modal]')).toBeNull());
 
       await reload();
+      // The panel is closed when a graph is deleted
       await openGraphPanel();
 
-      await waitFor(() => getByText('Counts'));
-      expect(() => getByText('Sizes')).toThrow();
+      await waitFor(() => expect(getGraphTitles()).toEqual(['Counts']));
     });
   });
 
