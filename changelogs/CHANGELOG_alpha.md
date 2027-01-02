@@ -1,3 +1,10 @@
+## [10.0.3-alpha.5](https://github.com/parse-community/parse-dashboard/compare/10.0.3-alpha.4...10.0.3-alpha.5) (2027-01-02)
+
+
+### Bug Fixes
+
+* Graph in the data browser is lost after a reload with browser storage ([#3648](https://github.com/parse-community/parse-dashboard/issues/3648)) ([cf68c2e](https://github.com/parse-community/parse-dashboard/commit/cf68c2e9e4ccc5d6b05c80e0a1ce04b874140dc9))
+
 ## [10.0.3-alpha.4](https://github.com/parse-community/parse-dashboard/compare/10.0.3-alpha.3...10.0.3-alpha.4) (2027-01-01)
 
 
