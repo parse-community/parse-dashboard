@@ -1,3 +1,10 @@
+## [10.0.3-alpha.6](https://github.com/parse-community/parse-dashboard/compare/10.0.3-alpha.5...10.0.3-alpha.6) (2027-01-02)
+
+
+### Bug Fixes
+
+* Closed tab of the JS Console is lost when another tab is saved ([#3654](https://github.com/parse-community/parse-dashboard/issues/3654)) ([2a83202](https://github.com/parse-community/parse-dashboard/commit/2a83202fc5afe7d83600dda75b5c48cd5afd5dfd))
+
 ## [10.0.3-alpha.5](https://github.com/parse-community/parse-dashboard/compare/10.0.3-alpha.4...10.0.3-alpha.5) (2027-01-02)
 
 
