@@ -1030,7 +1030,7 @@ export default function Playground() {
       setTabs(updatedTabs);
 
       // Save all tabs using ScriptManager
-      await scriptManagerRef.current.saveScripts(context.applicationId, updatedTabs);
+      await scriptManagerRef.current.updateScripts(context.applicationId, updatedTabs);
 
       // Update saved tabs state
       const currentTab = updatedTabs.find(tab => tab.id === activeTabId);
