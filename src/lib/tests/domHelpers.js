@@ -24,9 +24,9 @@ export async function waitFor(callback) {
   }
 }
 
-// The innermost element with the text
-export function getByText(text) {
-  const element = [...document.body.querySelectorAll('*')].find(
+// The first or the last of the innermost elements with the text
+function getElement(text, method) {
+  const element = [...document.body.querySelectorAll('*')][method](
     ({ children, textContent }) =>
       textContent === text && [...children].every(child => child.textContent !== text)
   );
@@ -34,6 +34,11 @@ export function getByText(text) {
     throw new Error(`No element with the text "${text}"`);
   }
   return element;
+}
+
+// The innermost element with the text
+export function getByText(text) {
+  return getElement(text, 'find');
 }
 
 export function dispatchMouseEvent(element, type, options) {
@@ -45,6 +50,11 @@ export function dispatchMouseEvent(element, type, options) {
 // Clicks the element with the text as soon as it is there
 export async function click(text, options) {
   dispatchMouseEvent(await waitFor(() => getByText(text)), 'click', options);
+}
+
+// Clicks the last element with the text as soon as it is there, such as an option of a menu
+export async function clickLast(text) {
+  dispatchMouseEvent(await waitFor(() => getElement(text, 'findLast')), 'click');
 }
 
 // Enters the text into an input or textarea

@@ -1960,7 +1960,7 @@ export default class DataBrowser extends React.Component {
   }
 
   async saveGraphConfig(config) {
-    // Ensure config has an ID for server storage
+    // Ensure config has an ID
     const configWithId = {
       ...config,
       id: config.id || this.graphPreferencesManager.generateGraphId()
@@ -1993,8 +1993,7 @@ export default class DataBrowser extends React.Component {
       await this.graphPreferencesManager.saveGraph(
         this.props.app.applicationId,
         this.props.className,
-        configWithId,
-        [] // allGraphs not needed for single save
+        configWithId
       );
 
       // Reload all graphs to update the dropdown from server
@@ -2039,8 +2038,7 @@ export default class DataBrowser extends React.Component {
       await this.graphPreferencesManager.deleteGraph(
         this.props.app.applicationId,
         this.props.className,
-        graphId,
-        [] // allGraphs not needed for single delete
+        graphId
       );
 
       // Reload all graphs to update the dropdown
