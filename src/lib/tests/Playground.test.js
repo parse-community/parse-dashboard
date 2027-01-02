@@ -130,6 +130,8 @@ beforeEach(() => {
   jest.spyOn(Parse.CoreManager.getRESTController(), 'request').mockImplementation(request);
   // React warns about the legacy lifecycle methods of a component of the page
   jest.spyOn(console, 'warn').mockImplementation(() => {});
+  // jsdom does not implement the question that the page asks before it discards code
+  jest.spyOn(window, 'confirm').mockReturnValue(true);
   container = document.createElement('div');
   document.body.appendChild(container);
   // After a click of a user, React renders between the listeners of different elements. It can't do that after a
@@ -164,6 +166,7 @@ describe.each([
     ]);
     closeTab('Tab 2');
     await settle();
+    expect(window.confirm).not.toHaveBeenCalled();
 
     await chooseInMenu('Save Tab');
 
@@ -172,6 +175,46 @@ describe.each([
       { name: 'Tab 2', code, order: undefined },
     ]);
     expect(deletedRows).toEqual([]);
+  });
+
+  describe('with a tab that was never saved', () => {
+    const savedTab = { id: 'tab1', name: 'Tab 1', code: 'console.log(1);', saved: true, order: 0 };
+    const unsavedTab = { id: 'tab2', name: 'Tab 2', code: 'console.log(2);', saved: false, order: 1 };
+    const stored = ({ name, code, order }) => ({ name, code, order });
+
+    it('asks before the tab is closed and does not keep it', async () => {
+      await showConsole([savedTab, unsavedTab]);
+
+      closeTab(unsavedTab.name);
+      await settle();
+
+      expect(window.confirm).toHaveBeenCalledTimes(1);
+      expect(window.confirm.mock.calls[0][0]).toContain(unsavedTab.name);
+      expect(getTabs()).toHaveLength(1);
+      expect(await getScripts()).toEqual([stored(savedTab)]);
+    });
+
+    it('keeps the tab open if the question is not confirmed', async () => {
+      window.confirm.mockReturnValue(false);
+      await showConsole([savedTab, unsavedTab]);
+
+      closeTab(unsavedTab.name);
+      await settle();
+
+      expect(getTabs()).toHaveLength(2);
+      expect(await getScripts()).toEqual([stored(savedTab), stored(unsavedTab)]);
+    });
+
+    it('closes the tab without a question if it has no code and does not keep it', async () => {
+      await showConsole([savedTab, { ...unsavedTab, code: '' }]);
+
+      closeTab(unsavedTab.name);
+      await settle();
+
+      expect(window.confirm).not.toHaveBeenCalled();
+      expect(getTabs()).toHaveLength(1);
+      expect(await getScripts()).toEqual([stored(savedTab)]);
+    });
   });
 
   it('stores a new tab that is saved, and the other open tab', async () => {
