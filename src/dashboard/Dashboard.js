@@ -190,9 +190,11 @@ export default class Dashboard extends React.Component {
           this.setState({ configLoadingState: AsyncStatus.SUCCESS });
         }.bind(this)
       )
-      .catch(({ error }) => {
+      .catch(reason => {
+        const error = reason?.error;
         this.setState({
-          configLoadingError: error,
+          configLoadingError:
+            typeof error === 'string' && error.trim() ? error : 'Could not load the dashboard configuration.',
           configLoadingState: AsyncStatus.FAILED,
         });
       });
