@@ -353,7 +353,7 @@ export default function Playground() {
     // A tab that was never saved is not kept when it is closed
     const isNeverSaved = tabToClose?.saved === false;
 
-    // Check if there are unsaved changes (only for non-empty tabs)
+    // Check if there are unsaved changes
     let hasUnsavedChanges = false;
     if (isNeverSaved) {
       hasUnsavedChanges = true;
@@ -391,7 +391,10 @@ export default function Playground() {
 
     if (isNeverSaved && scriptManagerRef.current && context?.applicationId) {
       try {
-        await scriptManagerRef.current.deleteScript(context.applicationId, tabId);
+        // The script stays stored if another window has saved it in the meantime
+        const allScripts = await scriptManagerRef.current.getScripts(context.applicationId);
+        const keptScripts = allScripts.filter(script => script.id !== tabId || script.saved !== false);
+        await scriptManagerRef.current.saveScripts(context.applicationId, keptScripts);
         await scriptManagerRef.current.updateScriptOrder(context.applicationId, reorderedTabs);
       } catch (error) {
         console.error('Failed to close script:', error);

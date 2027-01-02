@@ -21,6 +21,7 @@ import { CurrentApp } from '../../context/currentApp';
 import { click, dispatchMouseEvent, waitFor } from './domHelpers';
 
 const configClass = 'DashboardConfig';
+const savedTab = { id: 'tab1', name: 'Tab 1', code: 'console.log(1);', saved: true, order: 0 };
 
 let container;
 let root;
@@ -44,9 +45,9 @@ async function request(method, path, data) {
       throw new Error(`Unexpected request ${method} ${path}`);
     }
     if (method === 'GET') {
-      // The settings are queried by their key or by the prefix of the keys of scripts
-      const { key } = data.where;
-      const results = rows.filter(row => typeof key !== 'string' || row.key === key);
+      // The settings of an app are queried by their key or by the prefix of the keys of scripts
+      const { appId, key } = data.where;
+      const results = rows.filter(row => row.appId === appId && (typeof key !== 'string' || row.key === key));
       return { results: JSON.parse(JSON.stringify(results)) };
     }
     if (method === 'DELETE') {
@@ -68,7 +69,7 @@ async function request(method, path, data) {
   }
 }
 
-// Every test has its own app, so that its tabs are stored under a key of their own
+// Every test has its own app, whose settings are stored in the browser unless the server is chosen
 function createApp(isOnServer) {
   app = new ParseApp({
     appName: 'App',
@@ -76,7 +77,7 @@ function createApp(isOnServer) {
     masterKey: 'masterKey',
     serverURL: 'http://localhost/parse',
     supportedPushLocales: [],
-    config: isOnServer ? { className: configClass } : undefined,
+    config: { className: configClass },
   });
   if (isOnServer) {
     setStoragePreference(app.applicationId, 'server');
@@ -90,12 +91,13 @@ async function settle() {
   }
 }
 
-// The name, the code and the position of the scripts that the JS Console would load, in the order of their names
+// What is compared of a script
+const stored = ({ name, code, order, saved }) => ({ name, code, order, saved });
+
+// The scripts that the JS Console would load, in the order of their names
 async function getScripts() {
   const scripts = await new ScriptManager(app).getScripts(app.applicationId);
-  return scripts
-    .map(({ name, code, order }) => ({ name, code, order }))
-    .sort((a, b) => a.name.localeCompare(b.name));
+  return scripts.map(stored).sort((a, b) => a.name.localeCompare(b.name));
 }
 
 const getTabs = () => [...container.querySelectorAll('.tab')];
@@ -103,14 +105,19 @@ const getTabs = () => [...container.querySelectorAll('.tab')];
 // Shows the JS Console with the tabs that are stored, or with its first tab if none is stored
 async function showConsole(scripts = []) {
   await new ScriptManager(app).saveScripts(app.applicationId, scripts);
-  root.render(
-    <CurrentApp.Provider value={app}>
-      <Playground />
-    </CurrentApp.Provider>
+  flushSync(() =>
+    root.render(
+      <CurrentApp.Provider value={app}>
+        <Playground />
+      </CurrentApp.Provider>
+    )
   );
   await settle();
   await waitFor(() => expect(getTabs()).toHaveLength(scripts.length || 1));
 }
+
+// Replaces the code in the editor of the page, in which jsdom can't type
+const enterCode = code => container.querySelector('.ace_editor').env.editor.setValue(code);
 
 function closeTab(name) {
   const tab = getTabs().find(({ firstChild }) => firstChild.textContent === name);
@@ -160,30 +167,58 @@ describe.each([
     ['with code', 'console.log(2);'],
     ['without code', ''],
   ])('keeps a saved tab %s that is closed when another tab is saved', async (_, code) => {
-    await showConsole([
-      { id: 'tab1', name: 'Tab 1', code: 'console.log(1);', saved: true, order: 0 },
-      { id: 'tab2', name: 'Tab 2', code, saved: true, order: 1 },
-    ]);
-    closeTab('Tab 2');
+    const closedTab = { id: 'tab2', name: 'Tab 2', code, saved: true, order: 1 };
+    await showConsole([savedTab, closedTab]);
+    closeTab(closedTab.name);
     await settle();
     expect(window.confirm).not.toHaveBeenCalled();
 
     await chooseInMenu('Save Tab');
 
-    expect(await getScripts()).toEqual([
-      { name: 'Tab 1', code: 'console.log(1);', order: 0 },
-      { name: 'Tab 2', code, order: undefined },
-    ]);
+    expect(await getScripts()).toEqual([stored(savedTab), stored({ ...closedTab, order: undefined })]);
     expect(deletedRows).toEqual([]);
   });
 
-  describe('with a tab that was never saved', () => {
-    const savedTab = { id: 'tab1', name: 'Tab 1', code: 'console.log(1);', saved: true, order: 0 };
-    const unsavedTab = { id: 'tab2', name: 'Tab 2', code: 'console.log(2);', saved: false, order: 1 };
-    const stored = ({ name, code, order }) => ({ name, code, order });
+  it('stores the changed code of a saved tab', async () => {
+    await showConsole([savedTab]);
+    enterCode('console.log(2);');
 
-    it('asks before the tab is closed and does not keep it', async () => {
-      await showConsole([savedTab, unsavedTab]);
+    await chooseInMenu('Save Tab');
+
+    expect(await getScripts()).toEqual([stored({ ...savedTab, code: 'console.log(2);' })]);
+  });
+
+  it('stores a new tab that is saved, and the other open tab', async () => {
+    await showConsole();
+    await chooseInMenu('New Tab');
+
+    await chooseInMenu('Save Tab');
+
+    expect(await getScripts()).toEqual([
+      { name: 'Tab 1', code: expect.any(String), order: 0, saved: undefined },
+      { name: 'Tab 2', code: '', order: 1, saved: true },
+    ]);
+  });
+
+  it('closes the first tab of an empty console without a question', async () => {
+    await showConsole();
+    await chooseInMenu('New Tab');
+
+    closeTab('Tab 1');
+    await settle();
+
+    expect(window.confirm).not.toHaveBeenCalled();
+    expect(getTabs()).toHaveLength(1);
+  });
+
+  describe('with a tab that was never saved', () => {
+    const unsavedTab = { id: 'tab2', name: 'Tab 2', code: 'console.log(2);', saved: false, order: 1 };
+
+    it.each([
+      ['that is shown', [{ ...unsavedTab, order: 0 }, { ...savedTab, order: 1 }]],
+      ['that is not shown', [savedTab, unsavedTab]],
+    ])('asks before the tab %s is closed and does not keep it', async (_, tabs) => {
+      await showConsole(tabs);
 
       closeTab(unsavedTab.name);
       await settle();
@@ -201,6 +236,7 @@ describe.each([
       closeTab(unsavedTab.name);
       await settle();
 
+      expect(window.confirm).toHaveBeenCalledTimes(1);
       expect(getTabs()).toHaveLength(2);
       expect(await getScripts()).toEqual([stored(savedTab), stored(unsavedTab)]);
     });
@@ -215,31 +251,40 @@ describe.each([
       expect(getTabs()).toHaveLength(1);
       expect(await getScripts()).toEqual([stored(savedTab)]);
     });
-  });
 
-  it('stores a new tab that is saved, and the other open tab', async () => {
-    await showConsole();
-    await chooseInMenu('New Tab');
+    it('keeps another tab that was never saved when the tab is closed', async () => {
+      const otherTab = { ...unsavedTab, id: 'tab3', name: 'Tab 3', order: 2 };
+      await showConsole([savedTab, unsavedTab, otherTab]);
 
-    await chooseInMenu('Save Tab');
+      closeTab(unsavedTab.name);
+      await settle();
 
-    expect((await getScripts()).map(({ name, order }) => ({ name, order }))).toEqual([
-      { name: 'Tab 1', order: 0 },
-      { name: 'Tab 2', order: 1 },
-    ]);
+      expect(await getScripts()).toEqual([stored(savedTab), stored({ ...otherTab, order: 1 })]);
+    });
+
+    it('keeps the tab in the storage if it was saved in another window', async () => {
+      await showConsole([savedTab, unsavedTab]);
+      await new ScriptManager(app).updateScripts(app.applicationId, [{ ...unsavedTab, saved: true }]);
+
+      closeTab(unsavedTab.name);
+      await settle();
+
+      expect(getTabs()).toHaveLength(1);
+      expect(await getScripts()).toEqual([stored(savedTab), stored({ ...unsavedTab, saved: true })]);
+    });
   });
 });
 
 describe('JS Console', () => {
   it('stores a saved tab in place of an entry in the browser storage that is not a list', async () => {
     createApp(false);
-    await showConsole([{ id: 'tab1', name: 'Tab 1', code: 'console.log(1);', saved: true, order: 0 }]);
+    await showConsole([savedTab]);
     const { localStorage } = window;
-    const key = Object.keys(localStorage).find(name => localStorage.getItem(name).includes('Tab 1'));
-    localStorage.setItem(key, 'null');
+    const key = Object.keys(localStorage).find(name => localStorage.getItem(name).includes(savedTab.name));
+    localStorage.setItem(key, '{}');
 
     await chooseInMenu('Save Tab');
 
-    expect(await getScripts()).toEqual([{ name: 'Tab 1', code: 'console.log(1);', order: 0 }]);
+    expect(await getScripts()).toEqual([stored(savedTab)]);
   });
 });
