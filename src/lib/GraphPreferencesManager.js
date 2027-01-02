@@ -379,7 +379,8 @@ export default class GraphPreferencesManager {
       entry = '[]';
     }
     try {
-      return JSON.parse(entry);
+      const graphs = JSON.parse(entry);
+      return Array.isArray(graphs) ? graphs : [];
     } catch {
       return [];
     }

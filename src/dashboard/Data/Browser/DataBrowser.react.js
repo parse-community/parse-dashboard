@@ -1960,7 +1960,7 @@ export default class DataBrowser extends React.Component {
   }
 
   async saveGraphConfig(config) {
-    // Ensure config has an ID for server storage
+    // Ensure config has an ID
     const configWithId = {
       ...config,
       id: config.id || this.graphPreferencesManager.generateGraphId()

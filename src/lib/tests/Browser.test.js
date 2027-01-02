@@ -92,7 +92,7 @@ let countError;
 const serverError = new Parse.Error(Parse.Error.INTERNAL_SERVER_ERROR, 'Server error.');
 // Callbacks that release the schemas that are held back, or null to hold back none
 let heldSchemas;
-// Callbacks that release the settings of the data browser that are held back, or null to hold back none
+// Callbacks that release the settings of the dashboard that are held back, or null to hold back none
 let heldSettings;
 // A second app, and the schemas on its server, where every class has one row
 let secondApp;
@@ -2447,33 +2447,36 @@ describe('Data browser', () => {
   describe('the graphs of a class that are stored in the browser', () => {
     const titleField = 'input[placeholder="Chart title"]';
 
-    const openGraphPanel = async () => {
+    async function openGraphPanel() {
       await click('Graph');
       await click('Show Graph Panel');
-    };
+    }
 
     // The menu of the graph panel, which it has while it shows a graph
     const getGraphMenu = () => container.querySelector('[aria-label="Select graph"]');
 
-    // The titles of the graphs that the graph panel lists
-    const getGraphTitles = () => {
+    // The title and the chart type of the graphs that the graph panel lists
+    function getGraphs() {
       const menu = getGraphMenu();
       if (!menu) {
         return [];
       }
       dispatchMouseEvent(menu, 'click');
-      const titles = [...container.querySelectorAll('.dropdownItemTitle')].map(item => item.textContent);
+      const graphs = [...container.querySelectorAll('.dropdownItemTitle')].map(
+        title => `${title.textContent} ${title.nextElementSibling.textContent}`
+      );
       dispatchMouseEvent(menu, 'click');
-      return titles;
-    };
+      return graphs;
+    }
 
-    const selectOption = async (placeholder, option) => {
-      await click(placeholder);
+    // Chooses an option of the dropdown that shows the text
+    async function selectOption(text, option) {
+      await click(text);
       await clickLast(option);
-    };
+    }
 
     // The panel offers to create a graph itself, or in its menu while it shows a graph
-    const createGraph = async title => {
+    async function createGraph(title) {
       const menu = getGraphMenu();
       if (menu) {
         dispatchMouseEvent(menu, 'click');
@@ -2485,25 +2488,25 @@ describe('Data browser', () => {
       await selectOption('Select field(s)', 'count');
       await clickLast('Create Graph');
       await waitFor(() => getByText(title));
-    };
+    }
 
     // Shows another graph in the panel
-    const selectGraph = async title => {
+    async function selectGraph(title) {
       dispatchMouseEvent(getGraphMenu(), 'click');
       await click(title);
-    };
+    }
 
     // Opens the dialog of the graph that the panel shows, and returns the field with its title
-    const editGraph = async () => {
+    async function editGraph() {
       dispatchMouseEvent(container.querySelector('[aria-label="Edit graph configuration"]'), 'click');
       return await waitFor(() => getDialogField(titleField));
-    };
+    }
 
     // Closes the data browser and opens it again, which keeps what is stored in the browser
-    const reload = async () => {
+    async function reload() {
       flushSync(() => root.render(<div />));
       await renderBrowser();
-    };
+    }
 
     beforeEach(async () => {
       await renderBrowser();
@@ -2514,7 +2517,7 @@ describe('Data browser', () => {
     it('are still there after the page is loaded again', async () => {
       await reload();
 
-      await waitFor(() => expect(getGraphTitles()).toEqual(['Graph A']));
+      await waitFor(() => expect(getGraphs()).toEqual(['Graph A bar']));
     });
 
     it('are kept when a graph is added', async () => {
@@ -2522,7 +2525,7 @@ describe('Data browser', () => {
 
       await reload();
 
-      await waitFor(() => expect(getGraphTitles()).toEqual(['Graph A', 'Graph B']));
+      await waitFor(() => expect(getGraphs()).toEqual(['Graph A bar', 'Graph B bar']));
     });
 
     it('keep their order when one of them is changed', async () => {
@@ -2530,12 +2533,13 @@ describe('Data browser', () => {
       await createGraph('Graph C');
       await selectGraph('Graph B');
       enterText(await editGraph(), 'Graph D');
+      await selectOption('Bar Chart', 'Line Chart');
       await click('Update Graph');
       await waitFor(() => getByText('Graph D'));
 
       await reload();
 
-      await waitFor(() => expect(getGraphTitles()).toEqual(['Graph A', 'Graph D', 'Graph C']));
+      await waitFor(() => expect(getGraphs()).toEqual(['Graph A bar', 'Graph D line', 'Graph C bar']));
     });
 
     it('are kept when one of them is deleted', async () => {
@@ -2551,19 +2555,32 @@ describe('Data browser', () => {
       // The panel is closed when a graph is deleted
       await openGraphPanel();
 
-      await waitFor(() => expect(getGraphTitles()).toEqual(['Graph A', 'Graph C']));
+      await waitFor(() => expect(getGraphs()).toEqual(['Graph A bar', 'Graph C bar']));
+    });
+
+    it('are stored in place of an entry in the browser storage that is not a list', async () => {
+      const { localStorage } = window;
+      const key = Object.keys(localStorage).find(name => localStorage.getItem(name).includes('Graph A'));
+      localStorage.setItem(key, 'null');
+      await reload();
+      await createGraph('Graph B');
+
+      await reload();
+
+      await waitFor(() => expect(getGraphs()).toEqual(['Graph B bar']));
     });
 
     it('are kept when a graph is added before they are loaded', async () => {
       heldSettings = [];
       await reload();
+      expect(getGraphMenu()).toBeNull();
       await createGraph('Graph B');
       heldSettings.forEach(release => release());
       heldSettings = null;
 
       await reload();
 
-      await waitFor(() => expect(getGraphTitles()).toEqual(['Graph A', 'Graph B']));
+      await waitFor(() => expect(getGraphs()).toEqual(['Graph A bar', 'Graph B bar']));
     });
   });
 
