@@ -28,15 +28,9 @@ export default class ScriptManager {
   async getScripts(appId) {
     // Check if server storage is enabled and user prefers it
     if (this.serverStorage.isServerConfigEnabled() && prefersServerStorage(appId)) {
-      try {
-        const serverScripts = await this._getScriptsFromServer(appId);
-        // Always return server scripts (even if empty) when server storage is preferred
-        return serverScripts || [];
-      } catch (error) {
-        console.error('Failed to get scripts from server:', error);
-        // When server storage is preferred, return empty array instead of falling back to local
-        return [];
-      }
+      // A failed request must reject: callers save back the list they read, so an
+      // empty list would delete every script on the server
+      return await this._getScriptsFromServer(appId);
     }
 
     // Use local storage when server storage is not preferred
@@ -349,27 +343,22 @@ export default class ScriptManager {
    * @private
    */
   async _getScriptsFromServer(appId) {
-    try {
-      const scriptConfigs = await this.serverStorage.getConfigsByPrefix('console.js.script.', appId);
-      const scripts = [];
+    const scriptConfigs = await this.serverStorage.getConfigsByPrefix('console.js.script.', appId);
+    const scripts = [];
 
-      Object.entries(scriptConfigs).forEach(([key, config]) => {
-        if (config && typeof config === 'object') {
-          // Extract script ID from key (console.js.script.{SCRIPT_ID})
-          const scriptId = key.replace('console.js.script.', '');
+    Object.entries(scriptConfigs).forEach(([key, config]) => {
+      if (config && typeof config === 'object') {
+        // Extract script ID from key (console.js.script.{SCRIPT_ID})
+        const scriptId = key.replace('console.js.script.', '');
 
-          scripts.push({
-            id: scriptId, // Keep as string (UUID) instead of parsing as integer
-            ...config
-          });
-        }
-      });
+        scripts.push({
+          id: scriptId, // Keep as string (UUID) instead of parsing as integer
+          ...config
+        });
+      }
+    });
 
-      return scripts;
-    } catch (error) {
-      console.error('Failed to get scripts from server:', error);
-      return [];
-    }
+    return scripts;
   }
 
   /**
