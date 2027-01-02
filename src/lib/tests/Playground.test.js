@@ -102,6 +102,9 @@ async function getScripts() {
 
 const getTabs = () => [...container.querySelectorAll('.tab')];
 
+// The editor of the page, in which jsdom can't type
+const getEditor = () => container.querySelector('.ace_editor').env.editor;
+
 // Shows the JS Console with the tabs that are stored, or with its first tab if none is stored
 async function showConsole(scripts = []) {
   await new ScriptManager(app).saveScripts(app.applicationId, scripts);
@@ -112,12 +115,15 @@ async function showConsole(scripts = []) {
       </CurrentApp.Provider>
     )
   );
-  await settle();
-  await waitFor(() => expect(getTabs()).toHaveLength(scripts.length || 1));
+  // The page shows a tab of its own until it has loaded the stored tabs, and then the code of the first of them
+  const [ownTab] = getTabs();
+  await waitFor(() => expect(ownTab.isConnected).toBe(false));
+  if (scripts.length) {
+    await waitFor(() => expect(getEditor().getValue()).toBe(scripts[0].code));
+  }
 }
 
-// Replaces the code in the editor of the page, in which jsdom can't type
-const enterCode = code => container.querySelector('.ace_editor').env.editor.setValue(code);
+const enterCode = code => getEditor().setValue(code);
 
 function closeTab(name) {
   const tab = getTabs().find(({ firstChild }) => firstChild.textContent === name);
@@ -262,7 +268,7 @@ describe.each([
       expect(await getScripts()).toEqual([stored(savedTab), stored({ ...otherTab, order: 1 })]);
     });
 
-    it('keeps the tab in the storage if it was saved in another window', async () => {
+    it('keeps the tab as a closed tab if it was saved in another window', async () => {
       await showConsole([savedTab, unsavedTab]);
       await new ScriptManager(app).updateScripts(app.applicationId, [{ ...unsavedTab, saved: true }]);
 
@@ -270,7 +276,10 @@ describe.each([
       await settle();
 
       expect(getTabs()).toHaveLength(1);
-      expect(await getScripts()).toEqual([stored(savedTab), stored({ ...unsavedTab, saved: true })]);
+      expect(await getScripts()).toEqual([
+        stored(savedTab),
+        stored({ ...unsavedTab, saved: true, order: undefined }),
+      ]);
     });
   });
 });

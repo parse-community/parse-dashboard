@@ -391,10 +391,11 @@ export default function Playground() {
 
     if (isNeverSaved && scriptManagerRef.current && context?.applicationId) {
       try {
-        // The script stays stored if another window has saved it in the meantime
+        // The script stays stored, as a closed tab, if another window has saved it in the meantime
         const allScripts = await scriptManagerRef.current.getScripts(context.applicationId);
         const keptScripts = allScripts.filter(script => script.id !== tabId || script.saved !== false);
         await scriptManagerRef.current.saveScripts(context.applicationId, keptScripts);
+        await scriptManagerRef.current.closeScript(context.applicationId, tabId);
         await scriptManagerRef.current.updateScriptOrder(context.applicationId, reorderedTabs);
       } catch (error) {
         console.error('Failed to close script:', error);
