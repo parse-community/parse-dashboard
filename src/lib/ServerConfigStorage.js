@@ -118,14 +118,24 @@ export default class ServerConfigStorage {
       });
     }
 
-    const results = await query.find({ useMasterKey: true });
     const configs = {};
+    let offset = 0;
 
-    results.forEach(result => {
-      const key = result.get('key');
-      const value = this._extractValue(result);
-      configs[key] = value;
-    });
+    while (true) {
+      query.skip(offset).limit(100);
+      const results = await query.find({ useMasterKey: true });
+
+      results.forEach(result => {
+        const key = result.get('key');
+        const value = this._extractValue(result);
+        configs[key] = value;
+      });
+
+      if (results.length < 100) {
+        break;
+      }
+      offset += results.length;
+    }
 
     return configs;
   }
