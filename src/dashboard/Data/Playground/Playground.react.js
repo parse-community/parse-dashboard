@@ -350,9 +350,14 @@ export default function Playground() {
     // Check if the tab is empty (no content at all)
     const isEmpty = !currentContent.trim();
 
-    // Check if there are unsaved changes (only for non-empty tabs)
+    // A tab that was never saved is not kept when it is closed
+    const isNeverSaved = tabToClose?.saved === false;
+
+    // Check if there are unsaved changes
     let hasUnsavedChanges = false;
-    if (!isEmpty && tabId === activeTabId && editorRef.current && tabToClose) {
+    if (isNeverSaved) {
+      hasUnsavedChanges = true;
+    } else if (!isEmpty && tabId === activeTabId && editorRef.current && tabToClose) {
       const savedContent = tabToClose.code;
       hasUnsavedChanges = currentContent !== savedContent;
     }
@@ -384,8 +389,19 @@ export default function Playground() {
     }));
     setTabs(reorderedTabs);
 
-    // Save the current content to the script before closing (if not empty)
-    if (!isEmpty && scriptManagerRef.current && context?.applicationId) {
+    if (isNeverSaved && scriptManagerRef.current && context?.applicationId) {
+      try {
+        // The script stays stored, as a closed tab, if another window has saved it in the meantime
+        const allScripts = await scriptManagerRef.current.getScripts(context.applicationId);
+        const keptScripts = allScripts.filter(script => script.id !== tabId || script.saved !== false);
+        await scriptManagerRef.current.saveScripts(context.applicationId, keptScripts);
+        await scriptManagerRef.current.closeScript(context.applicationId, tabId);
+        await scriptManagerRef.current.updateScriptOrder(context.applicationId, reorderedTabs);
+      } catch (error) {
+        console.error('Failed to close script:', error);
+      }
+    } else if (!isEmpty && scriptManagerRef.current && context?.applicationId) {
+      // Save the current content to the script before closing (if not empty)
       try {
         // First save the current content to the script
         const allScripts = await scriptManagerRef.current.getScripts(context.applicationId);
@@ -1030,7 +1046,7 @@ export default function Playground() {
       setTabs(updatedTabs);
 
       // Save all tabs using ScriptManager
-      await scriptManagerRef.current.saveScripts(context.applicationId, updatedTabs);
+      await scriptManagerRef.current.updateScripts(context.applicationId, updatedTabs);
 
       // Update saved tabs state
       const currentTab = updatedTabs.find(tab => tab.id === activeTabId);

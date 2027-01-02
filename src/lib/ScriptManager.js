@@ -190,6 +190,24 @@ export default class ScriptManager {
   }
 
   /**
+   * Saves scripts and keeps all other stored scripts
+   * @param {string} appId - The application ID
+   * @param {Array} scripts - Array of scripts to add or to replace
+   * @returns {Promise}
+   */
+  async updateScripts(appId, scripts) {
+    // Check if server storage is enabled and user prefers it
+    if (this.serverStorage.isServerConfigEnabled() && prefersServerStorage(appId)) {
+      return await this._writeScriptsToServer(appId, scripts);
+    }
+
+    // Use local storage when server storage is not preferred
+    const ids = scripts.map(script => script.id);
+    const otherScripts = this._getScriptsFromLocal(appId).filter(script => !ids.includes(script.id));
+    return this._saveScriptsToLocal(appId, [...scripts, ...otherScripts]);
+  }
+
+  /**
    * Migrates scripts from local storage to server storage
    * @param {string} appId - The application ID
    * @param {boolean} overwriteConflicts - If true, overwrite server scripts with same ID
@@ -395,29 +413,37 @@ export default class ScriptManager {
       );
 
       // Save or update current scripts
-      await Promise.all(
-        scripts.map(script => {
-          const scriptConfig = { ...script };
-          delete scriptConfig.id; // Don't store ID in the config itself
-
-          // Remove null and undefined values to keep the storage clean
-          Object.keys(scriptConfig).forEach(key => {
-            if (scriptConfig[key] === null || scriptConfig[key] === undefined) {
-              delete scriptConfig[key];
-            }
-          });
-
-          return this.serverStorage.setConfig(
-            `console.js.script.${script.id}`,
-            scriptConfig,
-            appId
-          );
-        })
-      );
+      await this._writeScriptsToServer(appId, scripts);
     } catch (error) {
       console.error('Failed to save scripts to server:', error);
       throw error;
     }
+  }
+
+  /**
+   * Adds or replaces scripts in server storage
+   * @private
+   */
+  async _writeScriptsToServer(appId, scripts) {
+    await Promise.all(
+      scripts.map(script => {
+        const scriptConfig = { ...script };
+        delete scriptConfig.id; // Don't store ID in the config itself
+
+        // Remove null and undefined values to keep the storage clean
+        Object.keys(scriptConfig).forEach(key => {
+          if (scriptConfig[key] === null || scriptConfig[key] === undefined) {
+            delete scriptConfig[key];
+          }
+        });
+
+        return this.serverStorage.setConfig(
+          `console.js.script.${script.id}`,
+          scriptConfig,
+          appId
+        );
+      })
+    );
   }
 
   /**
@@ -432,7 +458,8 @@ export default class ScriptManager {
       entry = '[]';
     }
     try {
-      return JSON.parse(entry);
+      const scripts = JSON.parse(entry);
+      return Array.isArray(scripts) ? scripts : [];
     } catch {
       return [];
     }
